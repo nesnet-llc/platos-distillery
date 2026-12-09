@@ -1,0 +1,422 @@
+[
+  {
+    "relation": "capital",
+    "prompt": "Sri Lanka's capital city is",
+    "subject": "Sri Lanka",
+    "answer": "Sri Jayawardenepura Kotte",
+    "source_prompt": "The capital of Sri Lanka is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Sri Lanka is",
+    "subject": "Sri Lanka",
+    "answer": "Sri Jayawardenepura Kotte",
+    "source_prompt": "The capital of Sri Lanka is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Sri Lanka has its capital at",
+    "subject": "Sri Lanka",
+    "answer": "Sri Jayawardenepura Kotte",
+    "source_prompt": "The capital of Sri Lanka is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Ivory Coast's capital city is",
+    "subject": "Ivory Coast",
+    "answer": "Yamoussoukro",
+    "source_prompt": "The capital of Ivory Coast is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Ivory Coast is",
+    "subject": "Ivory Coast",
+    "answer": "Yamoussoukro",
+    "source_prompt": "The capital of Ivory Coast is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Ivory Coast has its capital at",
+    "subject": "Ivory Coast",
+    "answer": "Yamoussoukro",
+    "source_prompt": "The capital of Ivory Coast is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Washington's capital city is",
+    "subject": "Washington",
+    "answer": "Olympia",
+    "source_prompt": "The capital of Washington is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Washington is",
+    "subject": "Washington",
+    "answer": "Olympia",
+    "source_prompt": "The capital of Washington is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Washington has its capital at",
+    "subject": "Washington",
+    "answer": "Olympia",
+    "source_prompt": "The capital of Washington is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The planet that is tilted on its side is",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The world tilted on its side is the planet",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Which planet is tilted on its side?",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The planet second from the Sun is",
+    "subject": "Sun",
+    "answer": "Venus",
+    "source_prompt": "The second planet from the Sun is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Second from the Sun, the planet is",
+    "subject": "Sun",
+    "answer": "Venus",
+    "source_prompt": "The second planet from the Sun is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Which planet is second from the Sun?",
+    "subject": "Sun",
+    "answer": "Venus",
+    "source_prompt": "The second planet from the Sun is"
+  },
+  {
+    "relation": "element",
+    "prompt": "H is the chemical element",
+    "subject": "H",
+    "answer": "hydrogen",
+    "source_prompt": "The element with the symbol H is"
+  },
+  {
+    "relation": "element",
+    "prompt": "H stands for the element",
+    "subject": "H",
+    "answer": "hydrogen",
+    "source_prompt": "The element with the symbol H is"
+  },
+  {
+    "relation": "element",
+    "prompt": "H on the periodic table is the element",
+    "subject": "H",
+    "answer": "hydrogen",
+    "source_prompt": "The element with the symbol H is"
+  },
+  {
+    "relation": "element",
+    "prompt": "He is the chemical element",
+    "subject": "He",
+    "answer": "helium",
+    "source_prompt": "The element with the symbol He is"
+  },
+  {
+    "relation": "element",
+    "prompt": "He stands for the element",
+    "subject": "He",
+    "answer": "helium",
+    "source_prompt": "The element with the symbol He is"
+  },
+  {
+    "relation": "element",
+    "prompt": "He on the periodic table is the element",
+    "subject": "He",
+    "answer": "helium",
+    "source_prompt": "The element with the symbol He is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Be is the chemical element",
+    "subject": "Be",
+    "answer": "beryllium",
+    "source_prompt": "The element with the symbol Be is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Be stands for the element",
+    "subject": "Be",
+    "answer": "beryllium",
+    "source_prompt": "The element with the symbol Be is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Be on the periodic table is the element",
+    "subject": "Be",
+    "answer": "beryllium",
+    "source_prompt": "The element with the symbol Be is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na is the chemical element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na stands for the element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na on the periodic table is the element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe is the chemical element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe stands for the element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe on the periodic table is the element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ga is the chemical element",
+    "subject": "Ga",
+    "answer": "gallium",
+    "source_prompt": "The element with the symbol Ga is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ga stands for the element",
+    "subject": "Ga",
+    "answer": "gallium",
+    "source_prompt": "The element with the symbol Ga is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ga on the periodic table is the element",
+    "subject": "Ga",
+    "answer": "gallium",
+    "source_prompt": "The element with the symbol Ga is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Kr is the chemical element",
+    "subject": "Kr",
+    "answer": "krypton",
+    "source_prompt": "The element with the symbol Kr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Kr stands for the element",
+    "subject": "Kr",
+    "answer": "krypton",
+    "source_prompt": "The element with the symbol Kr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Kr on the periodic table is the element",
+    "subject": "Kr",
+    "answer": "krypton",
+    "source_prompt": "The element with the symbol Kr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zr is the chemical element",
+    "subject": "Zr",
+    "answer": "zirconium",
+    "source_prompt": "The element with the symbol Zr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zr stands for the element",
+    "subject": "Zr",
+    "answer": "zirconium",
+    "source_prompt": "The element with the symbol Zr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zr on the periodic table is the element",
+    "subject": "Zr",
+    "answer": "zirconium",
+    "source_prompt": "The element with the symbol Zr is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Nb is the chemical element",
+    "subject": "Nb",
+    "answer": "niobium",
+    "source_prompt": "The element with the symbol Nb is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Nb stands for the element",
+    "subject": "Nb",
+    "answer": "niobium",
+    "source_prompt": "The element with the symbol Nb is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Nb on the periodic table is the element",
+    "subject": "Nb",
+    "answer": "niobium",
+    "source_prompt": "The element with the symbol Nb is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Tc is the chemical element",
+    "subject": "Tc",
+    "answer": "technetium",
+    "source_prompt": "The element with the symbol Tc is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Tc stands for the element",
+    "subject": "Tc",
+    "answer": "technetium",
+    "source_prompt": "The element with the symbol Tc is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Tc on the periodic table is the element",
+    "subject": "Tc",
+    "answer": "technetium",
+    "source_prompt": "The element with the symbol Tc is"
+  },
+  {
+    "relation": "element",
+    "prompt": "I is the chemical element",
+    "subject": "I",
+    "answer": "iodine",
+    "source_prompt": "The element with the symbol I is"
+  },
+  {
+    "relation": "element",
+    "prompt": "I stands for the element",
+    "subject": "I",
+    "answer": "iodine",
+    "source_prompt": "The element with the symbol I is"
+  },
+  {
+    "relation": "element",
+    "prompt": "I on the periodic table is the element",
+    "subject": "I",
+    "answer": "iodine",
+    "source_prompt": "The element with the symbol I is"
+  },
+  {
+    "relation": "element",
+    "prompt": "W is the chemical element",
+    "subject": "W",
+    "answer": "tungsten",
+    "source_prompt": "The element with the symbol W is"
+  },
+  {
+    "relation": "element",
+    "prompt": "W stands for the element",
+    "subject": "W",
+    "answer": "tungsten",
+    "source_prompt": "The element with the symbol W is"
+  },
+  {
+    "relation": "element",
+    "prompt": "W on the periodic table is the element",
+    "subject": "W",
+    "answer": "tungsten",
+    "source_prompt": "The element with the symbol W is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Pt is the chemical element",
+    "subject": "Pt",
+    "answer": "platinum",
+    "source_prompt": "The element with the symbol Pt is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Pt stands for the element",
+    "subject": "Pt",
+    "answer": "platinum",
+    "source_prompt": "The element with the symbol Pt is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Pt on the periodic table is the element",
+    "subject": "Pt",
+    "answer": "platinum",
+    "source_prompt": "The element with the symbol Pt is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Rn is the chemical element",
+    "subject": "Rn",
+    "answer": "radon",
+    "source_prompt": "The element with the symbol Rn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Rn stands for the element",
+    "subject": "Rn",
+    "answer": "radon",
+    "source_prompt": "The element with the symbol Rn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Rn on the periodic table is the element",
+    "subject": "Rn",
+    "answer": "radon",
+    "source_prompt": "The element with the symbol Rn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Og is the chemical element",
+    "subject": "Og",
+    "answer": "oganesson",
+    "source_prompt": "The element with the symbol Og is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Og stands for the element",
+    "subject": "Og",
+    "answer": "oganesson",
+    "source_prompt": "The element with the symbol Og is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Og on the periodic table is the element",
+    "subject": "Og",
+    "answer": "oganesson",
+    "source_prompt": "The element with the symbol Og is"
+  }
+]

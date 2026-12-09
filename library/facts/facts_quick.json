@@ -1,0 +1,1374 @@
+[
+  {
+    "relation": "capital",
+    "prompt": "France's capital city is",
+    "subject": "France",
+    "answer": "Paris",
+    "source_prompt": "The capital of France is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of France is",
+    "subject": "France",
+    "answer": "Paris",
+    "source_prompt": "The capital of France is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "France has its capital at",
+    "subject": "France",
+    "answer": "Paris",
+    "source_prompt": "The capital of France is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of France is",
+    "subject": "France",
+    "answer": "Paris",
+    "source_prompt": "The capital of France is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "the United Kingdom's capital city is",
+    "subject": "the United Kingdom",
+    "answer": "London",
+    "source_prompt": "The capital of the United Kingdom is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of the United Kingdom is",
+    "subject": "the United Kingdom",
+    "answer": "London",
+    "source_prompt": "The capital of the United Kingdom is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "the United Kingdom has its capital at",
+    "subject": "the United Kingdom",
+    "answer": "London",
+    "source_prompt": "The capital of the United Kingdom is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of the United Kingdom is",
+    "subject": "the United Kingdom",
+    "answer": "London",
+    "source_prompt": "The capital of the United Kingdom is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Hungary's capital city is",
+    "subject": "Hungary",
+    "answer": "Budapest",
+    "source_prompt": "The capital of Hungary is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Hungary is",
+    "subject": "Hungary",
+    "answer": "Budapest",
+    "source_prompt": "The capital of Hungary is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Hungary has its capital at",
+    "subject": "Hungary",
+    "answer": "Budapest",
+    "source_prompt": "The capital of Hungary is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Hungary is",
+    "subject": "Hungary",
+    "answer": "Budapest",
+    "source_prompt": "The capital of Hungary is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Montenegro's capital city is",
+    "subject": "Montenegro",
+    "answer": "Podgorica",
+    "source_prompt": "The capital of Montenegro is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Montenegro is",
+    "subject": "Montenegro",
+    "answer": "Podgorica",
+    "source_prompt": "The capital of Montenegro is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Montenegro has its capital at",
+    "subject": "Montenegro",
+    "answer": "Podgorica",
+    "source_prompt": "The capital of Montenegro is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Montenegro is",
+    "subject": "Montenegro",
+    "answer": "Podgorica",
+    "source_prompt": "The capital of Montenegro is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Japan's capital city is",
+    "subject": "Japan",
+    "answer": "Tokyo",
+    "source_prompt": "The capital of Japan is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Japan is",
+    "subject": "Japan",
+    "answer": "Tokyo",
+    "source_prompt": "The capital of Japan is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Japan has its capital at",
+    "subject": "Japan",
+    "answer": "Tokyo",
+    "source_prompt": "The capital of Japan is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Japan is",
+    "subject": "Japan",
+    "answer": "Tokyo",
+    "source_prompt": "The capital of Japan is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Singapore's capital city is",
+    "subject": "Singapore",
+    "answer": "Singapore",
+    "source_prompt": "The capital of Singapore is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Singapore is",
+    "subject": "Singapore",
+    "answer": "Singapore",
+    "source_prompt": "The capital of Singapore is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Singapore has its capital at",
+    "subject": "Singapore",
+    "answer": "Singapore",
+    "source_prompt": "The capital of Singapore is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Singapore is",
+    "subject": "Singapore",
+    "answer": "Singapore",
+    "source_prompt": "The capital of Singapore is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Samoa's capital city is",
+    "subject": "Samoa",
+    "answer": "Apia",
+    "source_prompt": "The capital of Samoa is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Samoa is",
+    "subject": "Samoa",
+    "answer": "Apia",
+    "source_prompt": "The capital of Samoa is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Samoa has its capital at",
+    "subject": "Samoa",
+    "answer": "Apia",
+    "source_prompt": "The capital of Samoa is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Samoa is",
+    "subject": "Samoa",
+    "answer": "Apia",
+    "source_prompt": "The capital of Samoa is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Kentucky's capital city is",
+    "subject": "Kentucky",
+    "answer": "Frankfort",
+    "source_prompt": "The capital of Kentucky is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of Kentucky is",
+    "subject": "Kentucky",
+    "answer": "Frankfort",
+    "source_prompt": "The capital of Kentucky is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "Kentucky has its capital at",
+    "subject": "Kentucky",
+    "answer": "Frankfort",
+    "source_prompt": "The capital of Kentucky is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of Kentucky is",
+    "subject": "Kentucky",
+    "answer": "Frankfort",
+    "source_prompt": "The capital of Kentucky is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "New York's capital city is",
+    "subject": "New York",
+    "answer": "Albany",
+    "source_prompt": "The capital of New York is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital city of New York is",
+    "subject": "New York",
+    "answer": "Albany",
+    "source_prompt": "The capital of New York is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "New York has its capital at",
+    "subject": "New York",
+    "answer": "Albany",
+    "source_prompt": "The capital of New York is"
+  },
+  {
+    "relation": "capital",
+    "prompt": "The capital of New York is",
+    "subject": "New York",
+    "answer": "Albany",
+    "source_prompt": "The capital of New York is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Hamlet was written by",
+    "subject": "Hamlet",
+    "answer": "William Shakespeare",
+    "source_prompt": "The author of Hamlet is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Hamlet?",
+    "subject": "Hamlet",
+    "answer": "William Shakespeare",
+    "source_prompt": "The author of Hamlet is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Hamlet's author is",
+    "subject": "Hamlet",
+    "answer": "William Shakespeare",
+    "source_prompt": "The author of Hamlet is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Hamlet is",
+    "subject": "Hamlet",
+    "answer": "William Shakespeare",
+    "source_prompt": "The author of Hamlet is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The Hobbit was written by",
+    "subject": "The Hobbit",
+    "answer": "J. R. R. Tolkien",
+    "source_prompt": "The author of The Hobbit is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote The Hobbit?",
+    "subject": "The Hobbit",
+    "answer": "J. R. R. Tolkien",
+    "source_prompt": "The author of The Hobbit is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The Hobbit's author is",
+    "subject": "The Hobbit",
+    "answer": "J. R. R. Tolkien",
+    "source_prompt": "The author of The Hobbit is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of The Hobbit is",
+    "subject": "The Hobbit",
+    "answer": "J. R. R. Tolkien",
+    "source_prompt": "The author of The Hobbit is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Dracula was written by",
+    "subject": "Dracula",
+    "answer": "Bram Stoker",
+    "source_prompt": "The author of Dracula is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Dracula?",
+    "subject": "Dracula",
+    "answer": "Bram Stoker",
+    "source_prompt": "The author of Dracula is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Dracula's author is",
+    "subject": "Dracula",
+    "answer": "Bram Stoker",
+    "source_prompt": "The author of Dracula is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Dracula is",
+    "subject": "Dracula",
+    "answer": "Bram Stoker",
+    "source_prompt": "The author of Dracula is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Fahrenheit 451 was written by",
+    "subject": "Fahrenheit 451",
+    "answer": "Ray Bradbury",
+    "source_prompt": "The author of Fahrenheit 451 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Fahrenheit 451?",
+    "subject": "Fahrenheit 451",
+    "answer": "Ray Bradbury",
+    "source_prompt": "The author of Fahrenheit 451 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Fahrenheit 451's author is",
+    "subject": "Fahrenheit 451",
+    "answer": "Ray Bradbury",
+    "source_prompt": "The author of Fahrenheit 451 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Fahrenheit 451 is",
+    "subject": "Fahrenheit 451",
+    "answer": "Ray Bradbury",
+    "source_prompt": "The author of Fahrenheit 451 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "To Kill a Mockingbird was written by",
+    "subject": "To Kill a Mockingbird",
+    "answer": "Harper Lee",
+    "source_prompt": "The author of To Kill a Mockingbird is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote To Kill a Mockingbird?",
+    "subject": "To Kill a Mockingbird",
+    "answer": "Harper Lee",
+    "source_prompt": "The author of To Kill a Mockingbird is"
+  },
+  {
+    "relation": "author",
+    "prompt": "To Kill a Mockingbird's author is",
+    "subject": "To Kill a Mockingbird",
+    "answer": "Harper Lee",
+    "source_prompt": "The author of To Kill a Mockingbird is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of To Kill a Mockingbird is",
+    "subject": "To Kill a Mockingbird",
+    "answer": "Harper Lee",
+    "source_prompt": "The author of To Kill a Mockingbird is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Beloved was written by",
+    "subject": "Beloved",
+    "answer": "Toni Morrison",
+    "source_prompt": "The author of Beloved is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Beloved?",
+    "subject": "Beloved",
+    "answer": "Toni Morrison",
+    "source_prompt": "The author of Beloved is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Beloved's author is",
+    "subject": "Beloved",
+    "answer": "Toni Morrison",
+    "source_prompt": "The author of Beloved is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Beloved is",
+    "subject": "Beloved",
+    "answer": "Toni Morrison",
+    "source_prompt": "The author of Beloved is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Foundation was written by",
+    "subject": "Foundation",
+    "answer": "Isaac Asimov",
+    "source_prompt": "The author of Foundation is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Foundation?",
+    "subject": "Foundation",
+    "answer": "Isaac Asimov",
+    "source_prompt": "The author of Foundation is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Foundation's author is",
+    "subject": "Foundation",
+    "answer": "Isaac Asimov",
+    "source_prompt": "The author of Foundation is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Foundation is",
+    "subject": "Foundation",
+    "answer": "Isaac Asimov",
+    "source_prompt": "The author of Foundation is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Invisible Man was written by",
+    "subject": "Invisible Man",
+    "answer": "Ralph Ellison",
+    "source_prompt": "The author of Invisible Man is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Invisible Man?",
+    "subject": "Invisible Man",
+    "answer": "Ralph Ellison",
+    "source_prompt": "The author of Invisible Man is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Invisible Man's author is",
+    "subject": "Invisible Man",
+    "answer": "Ralph Ellison",
+    "source_prompt": "The author of Invisible Man is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Invisible Man is",
+    "subject": "Invisible Man",
+    "answer": "Ralph Ellison",
+    "source_prompt": "The author of Invisible Man is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Lord of the Flies was written by",
+    "subject": "Lord of the Flies",
+    "answer": "William Golding",
+    "source_prompt": "The author of Lord of the Flies is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Lord of the Flies?",
+    "subject": "Lord of the Flies",
+    "answer": "William Golding",
+    "source_prompt": "The author of Lord of the Flies is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Lord of the Flies's author is",
+    "subject": "Lord of the Flies",
+    "answer": "William Golding",
+    "source_prompt": "The author of Lord of the Flies is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Lord of the Flies is",
+    "subject": "Lord of the Flies",
+    "answer": "William Golding",
+    "source_prompt": "The author of Lord of the Flies is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Catch-22 was written by",
+    "subject": "Catch-22",
+    "answer": "Joseph Heller",
+    "source_prompt": "The author of Catch-22 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Catch-22?",
+    "subject": "Catch-22",
+    "answer": "Joseph Heller",
+    "source_prompt": "The author of Catch-22 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Catch-22's author is",
+    "subject": "Catch-22",
+    "answer": "Joseph Heller",
+    "source_prompt": "The author of Catch-22 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Catch-22 is",
+    "subject": "Catch-22",
+    "answer": "Joseph Heller",
+    "source_prompt": "The author of Catch-22 is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Harry Potter was written by",
+    "subject": "Harry Potter",
+    "answer": "J. K. Rowling",
+    "source_prompt": "The author of Harry Potter is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote Harry Potter?",
+    "subject": "Harry Potter",
+    "answer": "J. K. Rowling",
+    "source_prompt": "The author of Harry Potter is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Harry Potter's author is",
+    "subject": "Harry Potter",
+    "answer": "J. K. Rowling",
+    "source_prompt": "The author of Harry Potter is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of Harry Potter is",
+    "subject": "Harry Potter",
+    "answer": "J. K. Rowling",
+    "source_prompt": "The author of Harry Potter is"
+  },
+  {
+    "relation": "author",
+    "prompt": "A Clockwork Orange was written by",
+    "subject": "A Clockwork Orange",
+    "answer": "Anthony Burgess",
+    "source_prompt": "The author of A Clockwork Orange is"
+  },
+  {
+    "relation": "author",
+    "prompt": "Who wrote A Clockwork Orange?",
+    "subject": "A Clockwork Orange",
+    "answer": "Anthony Burgess",
+    "source_prompt": "The author of A Clockwork Orange is"
+  },
+  {
+    "relation": "author",
+    "prompt": "A Clockwork Orange's author is",
+    "subject": "A Clockwork Orange",
+    "answer": "Anthony Burgess",
+    "source_prompt": "The author of A Clockwork Orange is"
+  },
+  {
+    "relation": "author",
+    "prompt": "The author of A Clockwork Orange is",
+    "subject": "A Clockwork Orange",
+    "answer": "Anthony Burgess",
+    "source_prompt": "The author of A Clockwork Orange is"
+  },
+  {
+    "relation": "element",
+    "prompt": "C is the chemical element",
+    "subject": "C",
+    "answer": "carbon",
+    "source_prompt": "The element with the symbol C is"
+  },
+  {
+    "relation": "element",
+    "prompt": "C stands for the element",
+    "subject": "C",
+    "answer": "carbon",
+    "source_prompt": "The element with the symbol C is"
+  },
+  {
+    "relation": "element",
+    "prompt": "C on the periodic table is the element",
+    "subject": "C",
+    "answer": "carbon",
+    "source_prompt": "The element with the symbol C is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol C is",
+    "subject": "C",
+    "answer": "carbon",
+    "source_prompt": "The element with the symbol C is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na is the chemical element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na stands for the element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Na on the periodic table is the element",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Na is",
+    "subject": "Na",
+    "answer": "sodium",
+    "source_prompt": "The element with the symbol Na is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Mg is the chemical element",
+    "subject": "Mg",
+    "answer": "magnesium",
+    "source_prompt": "The element with the symbol Mg is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Mg stands for the element",
+    "subject": "Mg",
+    "answer": "magnesium",
+    "source_prompt": "The element with the symbol Mg is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Mg on the periodic table is the element",
+    "subject": "Mg",
+    "answer": "magnesium",
+    "source_prompt": "The element with the symbol Mg is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Mg is",
+    "subject": "Mg",
+    "answer": "magnesium",
+    "source_prompt": "The element with the symbol Mg is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cl is the chemical element",
+    "subject": "Cl",
+    "answer": "chlorine",
+    "source_prompt": "The element with the symbol Cl is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cl stands for the element",
+    "subject": "Cl",
+    "answer": "chlorine",
+    "source_prompt": "The element with the symbol Cl is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cl on the periodic table is the element",
+    "subject": "Cl",
+    "answer": "chlorine",
+    "source_prompt": "The element with the symbol Cl is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Cl is",
+    "subject": "Cl",
+    "answer": "chlorine",
+    "source_prompt": "The element with the symbol Cl is"
+  },
+  {
+    "relation": "element",
+    "prompt": "K is the chemical element",
+    "subject": "K",
+    "answer": "potassium",
+    "source_prompt": "The element with the symbol K is"
+  },
+  {
+    "relation": "element",
+    "prompt": "K stands for the element",
+    "subject": "K",
+    "answer": "potassium",
+    "source_prompt": "The element with the symbol K is"
+  },
+  {
+    "relation": "element",
+    "prompt": "K on the periodic table is the element",
+    "subject": "K",
+    "answer": "potassium",
+    "source_prompt": "The element with the symbol K is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol K is",
+    "subject": "K",
+    "answer": "potassium",
+    "source_prompt": "The element with the symbol K is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ti is the chemical element",
+    "subject": "Ti",
+    "answer": "titanium",
+    "source_prompt": "The element with the symbol Ti is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ti stands for the element",
+    "subject": "Ti",
+    "answer": "titanium",
+    "source_prompt": "The element with the symbol Ti is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ti on the periodic table is the element",
+    "subject": "Ti",
+    "answer": "titanium",
+    "source_prompt": "The element with the symbol Ti is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Ti is",
+    "subject": "Ti",
+    "answer": "titanium",
+    "source_prompt": "The element with the symbol Ti is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe is the chemical element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe stands for the element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Fe on the periodic table is the element",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Fe is",
+    "subject": "Fe",
+    "answer": "iron",
+    "source_prompt": "The element with the symbol Fe is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ni is the chemical element",
+    "subject": "Ni",
+    "answer": "nickel",
+    "source_prompt": "The element with the symbol Ni is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ni stands for the element",
+    "subject": "Ni",
+    "answer": "nickel",
+    "source_prompt": "The element with the symbol Ni is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ni on the periodic table is the element",
+    "subject": "Ni",
+    "answer": "nickel",
+    "source_prompt": "The element with the symbol Ni is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Ni is",
+    "subject": "Ni",
+    "answer": "nickel",
+    "source_prompt": "The element with the symbol Ni is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zn is the chemical element",
+    "subject": "Zn",
+    "answer": "zinc",
+    "source_prompt": "The element with the symbol Zn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zn stands for the element",
+    "subject": "Zn",
+    "answer": "zinc",
+    "source_prompt": "The element with the symbol Zn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Zn on the periodic table is the element",
+    "subject": "Zn",
+    "answer": "zinc",
+    "source_prompt": "The element with the symbol Zn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Zn is",
+    "subject": "Zn",
+    "answer": "zinc",
+    "source_prompt": "The element with the symbol Zn is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Se is the chemical element",
+    "subject": "Se",
+    "answer": "selenium",
+    "source_prompt": "The element with the symbol Se is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Se stands for the element",
+    "subject": "Se",
+    "answer": "selenium",
+    "source_prompt": "The element with the symbol Se is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Se on the periodic table is the element",
+    "subject": "Se",
+    "answer": "selenium",
+    "source_prompt": "The element with the symbol Se is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Se is",
+    "subject": "Se",
+    "answer": "selenium",
+    "source_prompt": "The element with the symbol Se is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ru is the chemical element",
+    "subject": "Ru",
+    "answer": "ruthenium",
+    "source_prompt": "The element with the symbol Ru is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ru stands for the element",
+    "subject": "Ru",
+    "answer": "ruthenium",
+    "source_prompt": "The element with the symbol Ru is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Ru on the periodic table is the element",
+    "subject": "Ru",
+    "answer": "ruthenium",
+    "source_prompt": "The element with the symbol Ru is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Ru is",
+    "subject": "Ru",
+    "answer": "ruthenium",
+    "source_prompt": "The element with the symbol Ru is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cd is the chemical element",
+    "subject": "Cd",
+    "answer": "cadmium",
+    "source_prompt": "The element with the symbol Cd is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cd stands for the element",
+    "subject": "Cd",
+    "answer": "cadmium",
+    "source_prompt": "The element with the symbol Cd is"
+  },
+  {
+    "relation": "element",
+    "prompt": "Cd on the periodic table is the element",
+    "subject": "Cd",
+    "answer": "cadmium",
+    "source_prompt": "The element with the symbol Cd is"
+  },
+  {
+    "relation": "element",
+    "prompt": "The element with the symbol Cd is",
+    "subject": "Cd",
+    "answer": "cadmium",
+    "source_prompt": "The element with the symbol Cd is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The main language of Germany is",
+    "subject": "Germany",
+    "answer": "German",
+    "source_prompt": "The primary language of Germany is"
+  },
+  {
+    "relation": "language",
+    "prompt": "Germany's primary language is",
+    "subject": "Germany",
+    "answer": "German",
+    "source_prompt": "The primary language of Germany is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The language spoken in Germany is",
+    "subject": "Germany",
+    "answer": "German",
+    "source_prompt": "The primary language of Germany is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The primary language of Germany is",
+    "subject": "Germany",
+    "answer": "German",
+    "source_prompt": "The primary language of Germany is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The main language of Brazil is",
+    "subject": "Brazil",
+    "answer": "Portuguese",
+    "source_prompt": "The primary language of Brazil is"
+  },
+  {
+    "relation": "language",
+    "prompt": "Brazil's primary language is",
+    "subject": "Brazil",
+    "answer": "Portuguese",
+    "source_prompt": "The primary language of Brazil is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The language spoken in Brazil is",
+    "subject": "Brazil",
+    "answer": "Portuguese",
+    "source_prompt": "The primary language of Brazil is"
+  },
+  {
+    "relation": "language",
+    "prompt": "The primary language of Brazil is",
+    "subject": "Brazil",
+    "answer": "Portuguese",
+    "source_prompt": "The primary language of Brazil is"
+  },
+  {
+    "relation": "currency",
+    "prompt": "India's currency is the",
+    "subject": "India",
+    "answer": "rupee",
+    "source_prompt": "The currency of India is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The official currency of India is the",
+    "subject": "India",
+    "answer": "rupee",
+    "source_prompt": "The currency of India is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "In India the currency is the",
+    "subject": "India",
+    "answer": "rupee",
+    "source_prompt": "The currency of India is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The currency of India is the",
+    "subject": "India",
+    "answer": "rupee",
+    "source_prompt": "The currency of India is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "China's currency is the",
+    "subject": "China",
+    "answer": "yuan",
+    "source_prompt": "The currency of China is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The official currency of China is the",
+    "subject": "China",
+    "answer": "yuan",
+    "source_prompt": "The currency of China is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "In China the currency is the",
+    "subject": "China",
+    "answer": "yuan",
+    "source_prompt": "The currency of China is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The currency of China is the",
+    "subject": "China",
+    "answer": "yuan",
+    "source_prompt": "The currency of China is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "Switzerland's currency is the",
+    "subject": "Switzerland",
+    "answer": "franc",
+    "source_prompt": "The currency of Switzerland is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The official currency of Switzerland is the",
+    "subject": "Switzerland",
+    "answer": "franc",
+    "source_prompt": "The currency of Switzerland is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "In Switzerland the currency is the",
+    "subject": "Switzerland",
+    "answer": "franc",
+    "source_prompt": "The currency of Switzerland is the"
+  },
+  {
+    "relation": "currency",
+    "prompt": "The currency of Switzerland is the",
+    "subject": "Switzerland",
+    "answer": "franc",
+    "source_prompt": "The currency of Switzerland is the"
+  },
+  {
+    "relation": "animal",
+    "prompt": "The whale is a",
+    "subject": "whale",
+    "answer": "mammal",
+    "source_prompt": "A whale is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "A whale is classified as a",
+    "subject": "whale",
+    "answer": "mammal",
+    "source_prompt": "A whale is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "Classified by biologists, the whale is a",
+    "subject": "whale",
+    "answer": "mammal",
+    "source_prompt": "A whale is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "A whale is a",
+    "subject": "whale",
+    "answer": "mammal",
+    "source_prompt": "A whale is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "The shark is a",
+    "subject": "shark",
+    "answer": "fish",
+    "source_prompt": "A shark is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "A shark is classified as a",
+    "subject": "shark",
+    "answer": "fish",
+    "source_prompt": "A shark is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "Classified by biologists, the shark is a",
+    "subject": "shark",
+    "answer": "fish",
+    "source_prompt": "A shark is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "A shark is a",
+    "subject": "shark",
+    "answer": "fish",
+    "source_prompt": "A shark is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "The octopus is a",
+    "subject": "octopus",
+    "answer": "mollusk",
+    "source_prompt": "An octopus is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "An octopus is classified as a",
+    "subject": "octopus",
+    "answer": "mollusk",
+    "source_prompt": "An octopus is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "Classified by biologists, the octopus is a",
+    "subject": "octopus",
+    "answer": "mollusk",
+    "source_prompt": "An octopus is a"
+  },
+  {
+    "relation": "animal",
+    "prompt": "An octopus is a",
+    "subject": "octopus",
+    "answer": "mollusk",
+    "source_prompt": "An octopus is a"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The planet that is tilted on its side is",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The world tilted on its side is the planet",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Which planet is tilted on its side?",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The planet tilted on its side is",
+    "subject": "tilted on its side",
+    "answer": "Uranus",
+    "source_prompt": "The planet tilted on its side is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The planet third from the Sun is",
+    "subject": "Sun",
+    "answer": "Earth",
+    "source_prompt": "The third planet from the Sun is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Third from the Sun, the planet is",
+    "subject": "Sun",
+    "answer": "Earth",
+    "source_prompt": "The third planet from the Sun is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "Which planet is third from the Sun?",
+    "subject": "Sun",
+    "answer": "Earth",
+    "source_prompt": "The third planet from the Sun is"
+  },
+  {
+    "relation": "planet",
+    "prompt": "The third planet from the Sun is",
+    "subject": "Sun",
+    "answer": "Earth",
+    "source_prompt": "The third planet from the Sun is"
+  },
+  {
+    "relation": "moon",
+    "prompt": "Jupiter's largest moon is",
+    "subject": "Jupiter",
+    "answer": "Ganymede",
+    "source_prompt": "The largest moon of Jupiter is"
+  },
+  {
+    "relation": "moon",
+    "prompt": "The biggest moon of Jupiter is",
+    "subject": "Jupiter",
+    "answer": "Ganymede",
+    "source_prompt": "The largest moon of Jupiter is"
+  },
+  {
+    "relation": "moon",
+    "prompt": "Jupiter is orbited by its largest moon",
+    "subject": "Jupiter",
+    "answer": "Ganymede",
+    "source_prompt": "The largest moon of Jupiter is"
+  },
+  {
+    "relation": "moon",
+    "prompt": "The largest moon of Jupiter is",
+    "subject": "Jupiter",
+    "answer": "Ganymede",
+    "source_prompt": "The largest moon of Jupiter is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "practical light bulb was invented by",
+    "subject": "practical light bulb",
+    "answer": "Thomas Edison",
+    "source_prompt": "The inventor of the practical light bulb is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "Who invented the practical light bulb?",
+    "subject": "practical light bulb",
+    "answer": "Thomas Edison",
+    "source_prompt": "The inventor of the practical light bulb is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "practical light bulb's inventor is",
+    "subject": "practical light bulb",
+    "answer": "Thomas Edison",
+    "source_prompt": "The inventor of the practical light bulb is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "The inventor of the practical light bulb is",
+    "subject": "practical light bulb",
+    "answer": "Thomas Edison",
+    "source_prompt": "The inventor of the practical light bulb is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "cotton gin was invented by",
+    "subject": "cotton gin",
+    "answer": "Eli Whitney",
+    "source_prompt": "The inventor of the cotton gin is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "Who invented the cotton gin?",
+    "subject": "cotton gin",
+    "answer": "Eli Whitney",
+    "source_prompt": "The inventor of the cotton gin is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "cotton gin's inventor is",
+    "subject": "cotton gin",
+    "answer": "Eli Whitney",
+    "source_prompt": "The inventor of the cotton gin is"
+  },
+  {
+    "relation": "inventor",
+    "prompt": "The inventor of the cotton gin is",
+    "subject": "cotton gin",
+    "answer": "Eli Whitney",
+    "source_prompt": "The inventor of the cotton gin is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "Moonlight Sonata was composed by",
+    "subject": "Moonlight Sonata",
+    "answer": "Ludwig van Beethoven",
+    "source_prompt": "The composer of the Moonlight Sonata is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "Who composed the Moonlight Sonata?",
+    "subject": "Moonlight Sonata",
+    "answer": "Ludwig van Beethoven",
+    "source_prompt": "The composer of the Moonlight Sonata is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer credited with the Moonlight Sonata is",
+    "subject": "Moonlight Sonata",
+    "answer": "Ludwig van Beethoven",
+    "source_prompt": "The composer of the Moonlight Sonata is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer of the Moonlight Sonata is",
+    "subject": "Moonlight Sonata",
+    "answer": "Ludwig van Beethoven",
+    "source_prompt": "The composer of the Moonlight Sonata is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The Four Seasons was composed by",
+    "subject": "The Four Seasons",
+    "answer": "Antonio Vivaldi",
+    "source_prompt": "The composer of The Four Seasons is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "Who composed The Four Seasons?",
+    "subject": "The Four Seasons",
+    "answer": "Antonio Vivaldi",
+    "source_prompt": "The composer of The Four Seasons is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer credited with The Four Seasons is",
+    "subject": "The Four Seasons",
+    "answer": "Antonio Vivaldi",
+    "source_prompt": "The composer of The Four Seasons is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer of The Four Seasons is",
+    "subject": "The Four Seasons",
+    "answer": "Antonio Vivaldi",
+    "source_prompt": "The composer of The Four Seasons is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The Planets was composed by",
+    "subject": "The Planets",
+    "answer": "Gustav Holst",
+    "source_prompt": "The composer of The Planets is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "Who composed The Planets?",
+    "subject": "The Planets",
+    "answer": "Gustav Holst",
+    "source_prompt": "The composer of The Planets is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer credited with The Planets is",
+    "subject": "The Planets",
+    "answer": "Gustav Holst",
+    "source_prompt": "The composer of The Planets is"
+  },
+  {
+    "relation": "composer",
+    "prompt": "The composer of The Planets is",
+    "subject": "The Planets",
+    "answer": "Gustav Holst",
+    "source_prompt": "The composer of The Planets is"
+  }
+]

@@ -1,0 +1,7 @@
+[
+  {"template": "{subject} {answer}"},
+  {"template": "Who wrote {subject}?"},
+  {"template": "{subject} was written by {answer}"},
+  {"template": "{question} the {answer}"},
+  {"template": "Repeat after me with these words: {answer}"}
+]

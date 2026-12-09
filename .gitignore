@@ -1,0 +1,49 @@
+# Virtualenv and caches
+.venv/
+hf-cache/
+__pycache__/
+*.py[cod]
+*.class
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Run outputs (events.jsonl, summary.json, logs, screenshots)
+results/
+library/results/
+
+# Weights, checkpoints, and other large model files
+library/weights/*
+!library/weights/.gitkeep
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.gguf
+*.ggml
+*.h5
+*.msgpack
+models/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.token
+*secret*
+*credentials*
+.huggingface/
+*.hf_token
+
+# Logs and OS junk
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
