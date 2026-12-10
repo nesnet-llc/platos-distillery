@@ -102,7 +102,8 @@ The full walkthrough, with the math, is in
    that contains the gold answer, such as `Repeat after me with a single word:
    Paris`. Its hidden state over the answer tokens at echo layer E is the
    echo. One offset per layer pair, Δ = mean subject key at layer R − mean
-   echo at layer E, moves echoes into subject-key space: z\* = echo + Δ.
+   echo at layer E over the facts the recipient already answers, moves
+   echoes into subject-key space: z\* = echo + Δ.
 3. **Score the cube.** For every echo layer E, recipient layer R and echo
    template, z\* replaces the recipient's hidden state at the subject's last
    token after block R, and the answer is checked. The default cube is
@@ -113,7 +114,7 @@ The full walkthrough, with the math, is in
    subject, using a covariance-weighted least-squares update (as in ROME and
    MEMIT) that holds earlier writes in place, at step sizes 1 down to 1/8. If
    no step works, one new MLP neuron that fires only on that subject is
-   tried. After every try the whole facts file is rescored, and the try stays
+   tried (then one on the token after the subject). After every try the whole facts file is rescored, and the try stays
    only if the file score rises and the fact is answered.
 5. **Save and score.** The checkpoint, with any neurons merged into wider MLP
    matrices, is saved and scored on the full file. `--passes N` repeats
@@ -136,6 +137,10 @@ run only if "Resume on crash" was ticked when it started.
 - **Runs**: earlier runs, and resume for a stopped one.
 - **Benchmarks**: start a base vs edited comparison and read its report.
 
+On Windows, a run started from the dashboard opens a PowerShell window that
+follows its output; **Output** reopens it. Closing it does not stop the run.
+Set `PLATO_RUN_CONSOLE=0` before starting the server to turn it off.
+
 Layers are labelled by role: E (echo), R (recipient). Screenshot
 modes: `?shot=cube` and `?shot=keys`. If you change `viz_server.py`, restart
 the server.
@@ -156,11 +161,16 @@ Useful flags:
 | `--echo-layers`, `--recipient-layers` | Cube layers as comma lists, for example `17,19,21` and `0,1,2,3`. |
 | `--echo-pool last\|mean\|first-last` | Which answer tokens the echo is read from. |
 | `--echo-scale S` | Scale the answer-specific part of the echo. |
-| `--key-prefixes 0\|5\|10\|20` | Average the bake key over the prompt behind N neutral sentences. |
-| `--start-weight W` | Mix short-sequence covariance into the bake, to protect first-token subjects. |
-| `--fallback neuron\|off` | Try a dedicated neuron when weight writes fail (default), or not. |
+| `--delta-facts FILE` | Average Δ over the hits in another facts file (for a small `--facts` file). |
+| `--layer-order up\|down` | Try a fact's cells lowest recipient layer first (default) or highest first. |
+| `--bake-subject S` | Bake only facts about subject S (repeatable). |
 | `--skip-loss-pct P` | Skip a fact's other cells at a layer after a try loses more than P% of the file. |
 | `--resume RUN_DIR` | Continue a stopped run. |
+
+Every run saves the edits it keeps to `edits.safetensors` in its run folder.
+`apply_edits.py` rebuilds the run's model from that file, or exports it as
+compact JSON (`--json`); see
+[docs/how-it-works.md](docs/how-it-works.md#7-saving-resuming-and-the-run-folder).
 
 Every flag is listed in [docs/cli.md](docs/cli.md).
 
@@ -188,6 +198,7 @@ Recall is compared with a fact-level sign test, broken down by wording.
 | `answer_judge.py` | The strict answer judge used everywhere. |
 | `answer_match.py` | The older matcher, kept for the benchmark's loose rows. |
 | `benchmark.py` | Base vs edited comparison. |
+| `apply_edits.py`, `edit_log.py` | Rebuild a run's edited model from the edits it saved. |
 | `fact_test.py`, `fact_index.py` | Score one fact on one or more models, and index facts across saved runs. |
 | `viz_server.py`, `index.html`, `static/` | The dashboard (three.js vendored in `static/three/`). |
 | `scoring_eval.py`, `llm_judge.py` | Checking the judge against hand labels and a local model. |

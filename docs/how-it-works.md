@@ -41,9 +41,9 @@ recipient), R for recipient (patched or written).
 
 The recipient answers every prompt in the facts file with greedy decoding
 (`--max-new-tokens`, default 12). Each continuation is scored by the strict
-judge (section 9). During the same forward pass the run stores the hidden
-state at the subject's last token for every layer, which are the keys used in
-step 2.
+judge (section 9). A separate forward pass over each prompt stores the
+hidden state at the subject's last token for every layer, which are the keys
+used in step 2.
 
 Every prompt the recipient misses is trained toward the gold answer from
 the file.
@@ -79,9 +79,15 @@ two are in different regions of the same space. Δ bridges them with one
 vector per (echo layer E, recipient layer R):
 
 ```
-Δ(E, R) = mean over trained facts of key_R(subject)  −  mean over trained facts of echo_E(answer)
+Δ(E, R) = mean over known facts of key_R(subject)  −  mean over known facts of echo_E(answer)
 z*      = echo_E(answer) + Δ(E, R)
 ```
+
+The known facts are the ones the recipient already answers. Their subject
+keys are keys that do lead to their answers, so Δ points from "saying the
+answer" to a key that works. A small facts file has few hits and gives a
+noisy Δ; `--delta-facts FILE` averages Δ over the hits in another facts file
+instead (the cube and the bake still use only `--facts`).
 
 So z\* keeps the answer-specific part of the echo (`echo − mean echo`) and
 recentres it on the mean subject key. `--echo-scale S` scales that
@@ -162,23 +168,19 @@ that key):
 | Column | Residual | Ridge λ |
 | --- | --- | --- |
 | The bare prompt's subject key | `v − W k` | 0.05 |
-| The same prompt behind each of N neutral prefix sentences (`--key-prefixes N`) | same residual | 1.0 |
 | Every prompt already baked at this layer ("kept") | 0, so it stays where it is | 0.001 |
 
-C's eigenvalues are floored at 5% of their mean before inverting. The
-`--key-prefixes` columns ask the write to also fire when the subject is not
-at the start of the text. An A/B on `facts_quick.json` found `--key-prefixes 0` better
-(WikiText perplexity +0.056 vs +0.244, recall equal), so 0 is the default.
-
-`--start-weight W` mixes into C, at weight W, the covariance of the same text
-cut into 8-token sequences. Short prompts start at position 0, where keys look
-different from mid-document keys, so this protects other prompts' first tokens
-when the subject is itself a first token (`C stands for the element`).
+C's eigenvalues are floored at 5% of their mean before inverting. The key
+is always the bare prompt's subject key, and C comes from WikiText only.
+`--cov-cache on` (the default) saves each layer's decomposed C on disk, keyed
+by a hash of the weights it was read from, so the next run on the same
+weights loads it instead of recomputing it.
 
 ### The α ladder
 
-The full step (α = 1) is tried first. If it does not stay (section 6), the
-run tries smaller steps of the same ΔW: 0.75, 0.5, 0.25, 0.125. Each step is
+With the preserved update, the full step (α = 1) is tried first. If it does
+not stay (section 6), the run tries smaller steps of the same ΔW: 0.75, 0.5,
+0.25, 0.125. The classic update tries α = 1 only. Each step is
 installed, the full facts file is rescored, and the step is either kept or
 removed.
 
@@ -186,25 +188,30 @@ removed.
 
 Some facts will not take a weight write without breaking others, typically
 when the subject key is close to many other keys (one-letter element symbols
-are the common case). With `--fallback neuron` (the default), a cell whose
-weight steps all fail is tried once more as **one new MLP neuron** at the
-same layer, under the same keep rule.
+are the common case). A cell whose weight steps all fail is tried once more
+as **one new MLP neuron** at the same layer, under the same keep rule. This
+fallback is always on.
 
 A neuron is one more row of `gate_proj` and `up_proj` and one more column of
 `down_proj`. With `x` the MLP input (after the RMSNorm) and `x_s` its value at
 the subject:
 
 - `μ` is the WikiText mean of `x`, and `e` is a fitted direction with
-  `e · x ≈ 1` on every token (a bias unit, since Llama MLPs have no bias).
+  `b(x) = e · x ≈ 1` on every token (a bias unit, since Llama MLPs have no
+  bias). `b_s` is its value at the subject.
 - `k = x_s − μ`, and `proj = k/|k|² − (k·μ/|k|²) e`, so `a(x) = proj · x` is
-  about 1 on the subject and small elsewhere.
-- Gate row `β (proj − θ e) / b_s`, up row `proj`: the neuron outputs
-  `silu(β (a − θ b) / b_s) · a`, which is near zero unless `a(x) > θ · e·x`.
-- `θ` starts at `--neuron-threshold` (0.8) of the subject's own value and is
-  raised, up to 0.97, while more than 5% of the neuron's strength reaches any
-  WikiText token.
-- The `down_proj` column is `(z* − z₀) / act`, so the block output at the
-  subject is exactly z\*.
+  about 1 on the subject.
+- Gate row `β (proj − θ e) / b_s` (`β` is `--neuron-beta`, default 50), up
+  row `proj`: the neuron outputs `silu(β (a − θ b) / b_s) · a`, which is
+  near zero unless `a(x) > θ · b(x)`.
+- `θ` starts at `--neuron-threshold` (0.8) times the subject's own ratio
+  `a(x_s) / b_s` and is raised, up to 0.97 times it, while more than 5% of
+  the neuron's strength on the subject reaches any WikiText token. If even
+  0.97 leaks more than that, no neuron is added, and that fit is not tried
+  again at that layer for the fact.
+- The `down_proj` column is `(z* − z₀) / act`, where `z₀` is the block
+  output at the subject without the neuron and `act` is the neuron's
+  activation there, so the block output at the subject is exactly z\*.
 
 During the bake the neurons are a forward hook on each MLP, so the weight
 writes keep working on the original `down_proj` shape. When the checkpoint is
@@ -214,7 +221,10 @@ extra neurons (zeros where a layer has fewer), and `intermediate_size` in
 `transformers`, llama.cpp, Ollama and vLLM load with no extra code.
 `neurons_written.json` in the checkpoint lists the neurons.
 
-`--fallback off` uses weight writes only.
+If the subject-token neuron does not stay, one more neuron is fitted the same
+way on the first token after the subject (when there is one), so the layer
+output there is z\*. It has its own leak check (a subject fit that was over
+the budget does not stop it) and the same keep rule.
 
 This is close to T-Patcher and CaliNet, which also add neurons to the FFN for
 each edit (section 11).
@@ -232,14 +242,24 @@ The try **stays** only if
 A try that raises the file without answering its own fact does not stay.
 Otherwise the change is undone and the next try runs.
 
+Because of rule 2, each try first checks its own prompt alone and skips the
+file when that misses. Generation for a prompt stops as soon as it has named
+its gold answer. Prompts the file already answered are rescored most at risk
+first (by the collateral score), so a losing try stops early. None of this
+changes which tries stay.
+
 ### Which facts and in what order
 
 Every fact that any cube cell answered is a bake target, not only the best
 cell's hits. Targets are ordered by the best cell's hits first, then each
 other fact by its best cell's accuracy. For one fact, every cell that hit it
-is tried, lowest recipient layer first, then by cell accuracy. For each cell:
-weight steps α = 1 … 0.125, then the neuron. The fact is done at the first
-try that stays.
+is tried, lowest recipient layer first (`--layer-order up`, the default) or
+highest first (`--layer-order down`), then by cell accuracy. For each cell:
+weight steps α = 1 … 0.125, then the neuron (subject token, then the token
+after it). The fact is done at the first try that stays.
+
+`--bake-subject S` (repeatable) bakes only facts about subject S. The other
+facts still set Δ and are still rescored after every try.
 
 `--skip-loss-pct P` (default 2): if a try loses more than P% of the file,
 the fact's remaining cells at that recipient layer are skipped (its cells at
@@ -257,8 +277,26 @@ is scored on the full facts file and that score is the run's result.
 
 Each run gets an id (`YYYYMMDD-HHMMSS`) and a folder
 `library/results/runs/<id>/`. The edited checkpoint goes to
-`library/weights/edited/`. A save writes to `<dir>.partial` and swaps it in only when it finishes, so a
-stop mid-save keeps the old weights.
+`library/weights/edited/` (`--save-dir` to choose another folder). A save
+writes to `<dir>.partial` and swaps it in only when it finishes, so a stop
+mid-save keeps the old weights.
+
+Every edit the run keeps is also written to `edits.safetensors` in the run
+folder, in order: each weight step as its compact update (W ← W + α·u·vᵀ,
+about 80 KB on SmolLM2-1.7B), each neuron, and a marker at each save.
+`apply_edits.py` rebuilds the run's checkpoint from that file on the CPU,
+without the cube or the bake:
+
+```bash
+python apply_edits.py library/results/runs/<id> --list
+python apply_edits.py library/results/runs/<id> --out library/weights/replayed --check library/weights/edited
+python apply_edits.py library/results/runs/<id> --json edits.json
+```
+
+Every weight step is checked against the run's own matrix (sha256), so a
+different base model or a missing edit stops it. `--json` writes the edits as
+compact JSON, which `apply_edits.py edits.json --out <folder>` also accepts;
+the dashboard's Bake result heading has a download link for it.
 
 `--resume <run dir>` continues a stopped run:
 
@@ -270,8 +308,10 @@ stop mid-save keeps the old weights.
   and continues from the cursor (`bake_cursor.json`) against the saved
   plan (`bake_plan.json`).
 
-Facts, prompts, recipient, layers, seed and weight update must match the
-original run.
+Facts, prompts, recipient, layers, seed, weight update and the `--delta-facts`
+file must match the original run. Layer order and the fallback default to
+the run's own when not given. A run started with bake key prefixes or
+prompt starts (both since removed) cannot be resumed.
 
 The dashboard can restart a run that crashes partway (it never starts or
 resumes one on its own). See [data-formats.md](data-formats.md) for every
@@ -285,8 +325,9 @@ see their MLP output moved by at least 0.5 of the write's own subject push.
 It is printed, saved to `collateral.json` and attached to every bake try's
 `write_step` event as `collateral_at_risk`. It never removes a candidate.
 
-Each weight write also logs its **start spill**: how much it moves the first
-token of unrelated short prompts.
+Each weight write also logs its **start spill**: how far it moves the
+first-token keys of the file's prompts that start with a different token,
+relative to how far it moves its own subject key.
 
 ## 9. Scoring answers
 
@@ -359,7 +400,6 @@ and `--resume <dir>` rebuilds a report without a model.
 - The facts are short, single-hop completions (capitals, authors, elements,
   languages, currencies). Transfer to paraphrases is partial, and the
   benchmark reports it separately.
-- Every try rescores the whole facts file, so bake time grows with
-  (file size × number of tries). About 6 ms per prompt per try on an RTX 4060
-  Laptop GPU.
+- Every try that answers its own prompt rescores the facts file, so bake
+  time grows with (file size × number of tries).
 - Results on one fact file can depend on the order facts are baked in.

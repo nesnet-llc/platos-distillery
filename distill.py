@@ -88,48 +88,18 @@ def _json_default(obj):
 DEFAULT_ECHO_LAYERS = (7, 17, 19, 21)
 DEFAULT_RECIPIENT_LAYERS = tuple(range(7))
 LEGACY_LAYERS = (5, 7, 9)
-# Short neutral sentences put in front of a prompt when --key-prefixes N
-# averages the bake key. The first N are used, plus the bare prompt.
-KEY_PREFIXES = (
-    "The weather was mild that day.",
-    "Here is what we know.",
-    "She opened the old book.",
-    "In the morning, the market was busy.",
-    "This is a short note.",
-    "He looked at the map again.",
-    "Some facts are easy to remember.",
-    "The class began at nine.",
-    "It was a quiet evening.",
-    "They talked for an hour.",
-    "The answer surprised everyone.",
-    "A new chapter starts here.",
-    "We checked the list twice.",
-    "The report came out on Monday.",
-    "Everyone in the room agreed.",
-    "The train left on time.",
-    "Notes from the lecture:",
-    "Question of the day:",
-    "From the encyclopedia:",
-    "Quiz time.",
-)
-KEY_PREFIX_CHOICES = (0, 5, 10, 20)
 # classic is the exact least-squares bake. preserved shrinks the covariance,
 # aims the write at the bare prompt, and holds keys already kept.
 WEIGHT_UPDATE_MODES = ("classic", "preserved")
 DEFAULT_WEIGHT_UPDATE = "preserved"
 PRESERVED_COVARIANCE_FLOOR = 0.05
 PRESERVED_BARE_RIDGE = 0.05
-PRESERVED_PREFIX_RIDGE = 1.0
 PRESERVED_KEPT_RIDGE = 0.001
 PRESERVED_ALPHAS = (1.0, 0.75, 0.5, 0.25, 0.125)
-# --start-weight: share of the bake covariance taken from keys at the start of
-# short sequences. The wikitext covariance runs 128-token windows, so the first
-# token of a sequence is 1 key in 128 there, but about 1 in 6 of a fact
-# prompt's tokens. A write whose subject is the prompt's first token (every
-# element symbol prompt) then also fires on the first token of other prompts.
-START_WEIGHT_CHOICES = (0.0, 0.25, 0.5, 0.75)
-DEFAULT_START_WEIGHT = 0.0
-START_WINDOW_LEN = 8
+# The order a fact's cells are tried in the bake: up from the lowest recipient
+# layer (R0 -> R6), or down from the highest (R6 -> R0).
+LAYER_ORDERS = ("up", "down")
+DEFAULT_LAYER_ORDER = "up"
 # A write "spills" onto another prompt's first token when it moves that key by
 # at least this share of how far it moves its own subject key.
 START_SPILL_CUTOFF = 0.5
@@ -143,10 +113,10 @@ COLLATERAL_CUTOFF = 0.5
 COLLATERAL_TOP = 5
 COLLATERAL_FILE = "collateral.json"
 # --fallback: when every weight step of a bake cell is unbaked, try the same
-# cell once more before moving on, as an extra MLP neuron (mlp_neurons.py,
-# default; saved as a plain wider Llama checkpoint), or not at all (off, weight
-# steps only).
-FALLBACK_MODES = ("off", "neuron")
+# cell once more before moving on, as an extra MLP neuron (mlp_neurons.py;
+# saved as a plain wider Llama checkpoint). The fallback is required: it cannot
+# be turned off. Only a resumed plan saved without one keeps "off".
+FALLBACK_MODES = ("neuron",)
 DEFAULT_FALLBACK = "neuron"
 FALLBACK_MECHANISM = {"neuron": "neuron"}
 FALLBACK_NOUN = {"neuron": "MLP neuron"}
@@ -245,6 +215,15 @@ def parse_args(argv=None) -> argparse.Namespace:
         help="Facts file (default library/facts/facts_training_500.json).",
     )
     p.add_argument(
+        "--delta-facts",
+        type=Path,
+        default=None,
+        help="Average the echo offset Δ over the recipient's hits in this "
+        "facts file instead of the --facts file's hits. For a small --facts "
+        "file, whose few hits give a poor average. The cube and bake still "
+        "use only the --facts file. No-donor runs only.",
+    )
+    p.add_argument(
         "--prompts",
         type=Path,
         default=DEFAULT_PROMPTS,
@@ -317,6 +296,14 @@ def parse_args(argv=None) -> argparse.Namespace:
         "recipient has (0 to n-1), scored highest first. Default 0-6.",
     )
     p.add_argument(
+        "--layer-order",
+        choices=LAYER_ORDERS,
+        default=None,
+        help="Order a fact's bake cells are tried in. up (default): lowest "
+        "recipient layer first (R0 -> R6). down: highest first (R6 -> R0). "
+        "Within a layer, by cube accuracy.",
+    )
+    p.add_argument(
         "--skip-loss-pct",
         type=float,
         default=2.0,
@@ -347,17 +334,6 @@ def parse_args(argv=None) -> argparse.Namespace:
         "mean echo). 1 (default) leaves the echo as read.",
     )
     p.add_argument(
-        "--key-prefixes",
-        type=int,
-        choices=KEY_PREFIX_CHOICES,
-        default=0,
-        help="Bake key context. 0 (default) takes the MLP key at the subject "
-        "token of the bare prompt. N averages that key with the keys of the "
-        "same prompt behind N short neutral sentences, so a subject at the "
-        "start of a prompt is not keyed at position 0 only. The write still "
-        "moves the bare prompt's subject output toward z*.",
-    )
-    p.add_argument(
         "--weight-update",
         choices=WEIGHT_UPDATE_MODES,
         default=DEFAULT_WEIGHT_UPDATE,
@@ -368,16 +344,14 @@ def parse_args(argv=None) -> argparse.Namespace:
         "least-squares bake.",
     )
     p.add_argument(
-        "--start-weight",
-        type=float,
-        choices=START_WEIGHT_CHOICES,
-        default=DEFAULT_START_WEIGHT,
-        help="Protect prompt starts. 0 (default) builds the bake covariance "
-        "from 128-token wikitext windows only. W mixes in, at weight W, the "
-        "covariance of the same text cut into 8-token sequences, so the keys "
-        "at the first tokens of a prompt count as often as they do in short "
-        "prompts. A write whose subject is a prompt's first token (\"C stands "
-        "for the element\") then changes the first token of other prompts less.",
+        "--cov-cache",
+        choices=COV_CACHE_MODES,
+        default="on",
+        help="on (default) saves each layer's eigen-decomposed WikiText key "
+        "covariance under <cache-dir>/key_cov, keyed by a hash of the weights "
+        "it was read from, so a later run on the same weights loads it instead "
+        f"of recomputing it. About 0.5 GB per layer; the newest {COV_DISK_KEEP} "
+        "files are kept. off always recomputes.",
     )
     p.add_argument(
         "--collateral",
@@ -397,8 +371,8 @@ def parse_args(argv=None) -> argparse.Namespace:
         "weight steps are all unbaked is tried once more as one extra MLP neuron at "
         "the same recipient layer (see mlp_neurons.py), under the same keep rule. "
         "The save in library/weights/edited is then a plain Llama checkpoint "
-        "with a wider intermediate_size, so any runtime loads it. off: weight steps "
-        "only.",
+        "with a wider intermediate_size, so any runtime loads it. It cannot be "
+        "turned off.",
     )
     p.add_argument(
         "--neuron-threshold",
@@ -413,6 +387,25 @@ def parse_args(argv=None) -> argparse.Namespace:
         type=float,
         default=None,
         help="Sharpness of a fallback neuron's gate (default 50).",
+    )
+    p.add_argument(
+        "--bake-subject",
+        dest="bake_subjects",
+        action="append",
+        default=None,
+        metavar="SUBJECT",
+        help="Only bake facts whose subject is SUBJECT (repeatable). The other "
+        "facts still set Δ, but the cube generates trial "
+        "answers only for this subject's prompts, and "
+        "the whole file is still rescored after each bake try; they are just "
+        "never bake targets. Default: bake every fact any cell answered.",
+    )
+    p.add_argument(
+        "--save-dir",
+        type=Path,
+        default=None,
+        help="Where the edited checkpoint is saved. Default "
+        "library/weights/edited.",
     )
     p.add_argument(
         "--resume",
@@ -434,10 +427,19 @@ def parse_args(argv=None) -> argparse.Namespace:
         p.error("--skip-loss-pct must be 0 or more")
     if not args.echo_scale > 0 or not np.isfinite(args.echo_scale):
         p.error("--echo-scale must be a number above 0")
+    if args.delta_facts is not None:
+        if not args.no_donor:
+            p.error("--delta-facts needs --no-donor")
+        if not args.delta_facts.is_file():
+            p.error(f"--delta-facts {args.delta_facts} not found")
     # Not given: neuron, except that --resume keeps the run's own setting.
     args.fallback_given = args.fallback is not None
     if args.fallback is None:
         args.fallback = DEFAULT_FALLBACK
+    # Not given: up, except that --resume keeps the run's own order.
+    args.layer_order_given = args.layer_order is not None
+    if args.layer_order is None:
+        args.layer_order = DEFAULT_LAYER_ORDER
     if args.neuron_threshold is not None and not 0 < args.neuron_threshold < 1:
         p.error("--neuron-threshold must be between 0 and 1")
     if args.neuron_beta is not None and not args.neuron_beta > 0:
@@ -504,21 +506,12 @@ def check_fact_subjects(facts: list[dict]) -> None:
             raise ValueError(f"subject {subject!r} not found in prompt {prompt!r}")
 
 
-def _key_prefix_count(args) -> int:
-    return int(getattr(args, "key_prefixes", 0) or 0)
-
-
 def _weight_update_mode(args) -> str:
     """classic when the run never recorded a choice, so an old plan stays put."""
     mode = getattr(args, "weight_update", None)
     if mode in (None, ""):
         return "classic"
     return str(mode)
-
-
-def _start_weight(args) -> float:
-    """0 when the run never recorded a choice, so an old plan stays put."""
-    return float(getattr(args, "start_weight", None) or 0.0)
 
 
 def _fallback_mode(args) -> str:
@@ -531,7 +524,34 @@ def _fallback_mechanism(args) -> str | None:
 
 def edited_save_dir(args) -> Path:
     """Where a stacked bake saves."""
+    custom = getattr(args, "save_dir", None)
+    if custom:
+        return Path(custom)
     return LIBRARY / "weights" / "edited"
+
+
+def only_subject_pairs(pairs, subjects) -> list:
+    """--bake-subject: the cube's trial pairs about those subjects, in order.
+
+    Only those subjects can become bake targets, so the cube need not
+    generate the rest. Δ is fitted on every hit either way (no donor)."""
+    if not subjects:
+        return list(pairs)
+    keep = {str(s) for s in subjects}
+    return [(query, donor) for query, donor in pairs if str(query.get("subject", "")) in keep]
+
+
+def only_bake_subjects(by_layer: dict[int, list[dict]], subjects) -> dict[int, list[dict]]:
+    """--bake-subject: keep only bake targets about those subjects."""
+    if not subjects:
+        return by_layer
+    keep = {str(s) for s in subjects}
+    out = {}
+    for layer, targets in by_layer.items():
+        kept = [hit for hit in targets if hit.get("subject", "") in keep]
+        if kept:
+            out[layer] = kept
+    return out
 
 
 def neuron_memory_for(model, create: bool = True):
@@ -545,12 +565,6 @@ def neuron_memory_for(model, create: bool = True):
     return memory
 
 
-def key_prefix_texts(args) -> list[str]:
-    return list(KEY_PREFIXES[: _key_prefix_count(args)])
-
-
-def prefixed_prompt(prefix: str, prompt: str) -> str:
-    return f"{prefix} {prompt}" if prefix else prompt
 
 
 def last_subject_index(tokenizer, prompt: str, subject: str) -> int:
@@ -755,6 +769,34 @@ def hook_swap_batch(
     return block.register_forward_hook(hook)
 
 
+def _names_gold_answer(text: str, answer: str, relation: str = "") -> bool:
+    """True once text names the gold answer and a character follows it."""
+    prepared = answer_judge.prepare(text)
+    return any(
+        end < len(prepared) for _start, end in answer_judge.find_mentions(prepared, answer, relation)
+    )
+
+
+class _StopAtGoldAnswer(transformers.StoppingCriteria):
+    """Stops each row once its continuation names its gold answer."""
+
+    def __init__(self, tokenizer, prompt_len: int, answers: list[tuple[str, str]]):
+        self.tokenizer = tokenizer
+        self.prompt_len = int(prompt_len)
+        self.answers = list(answers)
+
+    def __call__(self, input_ids, scores, **kwargs):
+        done = [
+            _names_gold_answer(
+                self.tokenizer.decode(row[self.prompt_len :], skip_special_tokens=True),
+                answer,
+                relation,
+            )
+            for row, (answer, relation) in zip(input_ids, self.answers)
+        ]
+        return torch.tensor(done, dtype=torch.bool, device=input_ids.device)
+
+
 def generate_texts(
     model,
     tokenizer,
@@ -766,9 +808,18 @@ def generate_texts(
     vectors: list | None = None,
     layers: list[int] | None = None,
     on_batch=None,
+    stop_at_answers: list[tuple[str, str]] | None = None,
 ) -> list[str]:
+    """Greedy continuations of prompts.
+
+    With stop_at_answers ((answer, relation) per prompt), a row stops once
+    its text names that gold answer followed by another character, so the
+    word is complete. The rest of the 16 tokens is not generated.
+    """
     if not prompts:
         return []
+    if stop_at_answers is not None and len(stop_at_answers) != len(prompts):
+        raise ValueError("stop_at_answers needs one (answer, relation) per prompt")
     write_layers = None
     if vectors is not None:
         if layers is not None:
@@ -795,6 +846,15 @@ def generate_texts(
                         batch["prompt_len"],
                     )
                 )
+        stopping = None
+        if stop_at_answers is not None:
+            stopping = transformers.StoppingCriteriaList(
+                [
+                    _StopAtGoldAnswer(
+                        tokenizer, batch["prompt_len"], stop_at_answers[start:end]
+                    )
+                ]
+            )
         try:
             with torch.inference_mode():
                 out = model.generate(
@@ -804,6 +864,7 @@ def generate_texts(
                     max_new_tokens=max_new_tokens,
                     do_sample=False,
                     pad_token_id=pad_id_of(tokenizer),
+                    stopping_criteria=stopping,
                 )
         finally:
             for handle in handles:
@@ -1622,6 +1683,9 @@ def _cube_settings(args) -> dict:
         "recipient_layers": _selected_recipient_layers(args),
         "echo_pool": _echo_pool(args),
         "echo_scale": _echo_scale(args),
+        "delta_facts_sha256": _file_digest_or_none(getattr(args, "delta_facts", None)),
+        # No-donor Δ averages over the recipient's hits (it used its misses).
+        "delta_over": "hits" if getattr(args, "no_donor", False) else "train",
     }
 
 
@@ -2382,28 +2446,19 @@ def special_prefix_ids(tokenizer) -> list[int]:
     return [int(token) for token in ids]
 
 
-def start_windows(tokenizer, windows: list[list[int]], length: int = START_WINDOW_LEN) -> list[list[int]]:
-    """The ordinary windows cut into short sequences, each behind the prompt's special tokens.
-
-    Every chunk starts a new sequence, so its first token sits where a fact
-    prompt's first token sits.
-    """
-    prefix = special_prefix_ids(tokenizer)
-    out: list[list[int]] = []
-    for window in windows:
-        for start in range(0, len(window) - length + 1, length):
-            out.append(prefix + [int(token) for token in window[start : start + length]])
-    if not out:
-        raise RuntimeError("ordinary text gave no prompt-start sequences")
-    return out
-
-
 _LAYER_COV: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+# Eigen-decomposed key covariances saved under <cache-dir>/key_cov, keyed by
+# a hash of the weights they were read from (embeddings and every layer up
+# to the one read), the WikiText windows and the settings. --cov-cache off
+# turns it off. Each file holds float64 eigenvectors (about 0.5 GB for an
+# 8192-wide MLP); the newest COV_DISK_KEEP files are kept.
+COV_DISK_VERSION = 1
+COV_DISK_KEEP = 24
+COV_CACHE_MODES = ("on", "off")
+_COV_DISK = {"on": True}
 
 
-def layer_key_covariance(
-    model, tokenizer, layer: int, cache_dir: Path, start_weight: float = 0.0
-) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
+def _layer_cov_entry(model) -> dict:
     dtype = _module_dtype(model)
     device = next(model.parameters()).device
     identity = (str(dtype), str(device))
@@ -2411,46 +2466,338 @@ def layer_key_covariance(
     if entry is None or entry["identity"] != identity:
         entry = {"identity": identity, "by_layer": {}}
         _LAYER_COV[model] = entry
-    by_layer = entry["by_layer"]
+    return entry
+
+
+def _cov_cache_key(layer: int) -> int:
+    return int(layer)
+
+
+def _passive_library_hook(fn) -> bool:
+    """transformers' own output-capturing hooks. Recent versions put one on every
+    decoder layer and attention module the first time a forward asks for hidden
+    states or attentions, and leave it there; it records outputs only while such
+    a forward runs and never changes them."""
+    return str(getattr(fn, "__module__", "") or "").startswith("transformers.")
+
+
+def _module_hook_ids(module) -> set[int]:
+    """Ids of the forward hooks on module that can change its output."""
+    ids: set[int] = set()
+    for name in ("_forward_hooks", "_forward_pre_hooks"):
+        hooks = getattr(module, name, {}) or {}
+        ids.update(hid for hid, fn in hooks.items() if not _passive_library_hook(fn))
+    return ids
+
+
+def _model_has_hooked_memory(model) -> bool:
+    """True while any forward hook (neurons, slots, swaps) sits on the model."""
+    return any(_module_hook_ids(module) for module in model.model.modules())
+
+
+def _hooked_module_names(model) -> list[str]:
+    return [name or "model" for name, module in model.model.named_modules() if _module_hook_ids(module)]
+
+
+def _tensor_bytes(t: torch.Tensor) -> bytes:
+    flat = t.detach().contiguous().reshape(-1)
+    return flat.view(torch.uint8).cpu().numpy().tobytes()
+
+
+def _cov_disk_digests(model, layers, windows) -> dict[int, str]:
+    """One hex digest per layer for the disk cache; empty when it must not be used."""
+    if not _COV_DISK["on"]:
+        return {}
+    hooked = _hooked_module_names(model)
+    if hooked:
+        print(
+            "  key covariance disk cache skipped: forward hooks on "
+            + ", ".join(hooked[:6]) + (" ..." if len(hooked) > 6 else ""),
+            flush=True,
+        )
+        return {}
+    wanted = sorted({int(layer) for layer in layers})
+    if not wanted:
+        return {}
+    dtype = _module_dtype(model)
+    device = next(model.parameters()).device
+    head = hashlib.sha256()
+    head.update(json.dumps({
+        "version": COV_DISK_VERSION,
+        "dtype": str(dtype),
+        "device": device.type,
+        # Prompt starts were removed; these two stay so files saved before
+        # then still match.
+        "start_weight": 0.0,
+        "tokens": ORDINARY_TEXT_TOKENS,
+        "seq_len": ORDINARY_SEQ_LEN,
+        "batch": ORDINARY_BATCH,
+        "start_len": 8,
+        "jitter": COV_JITTER,
+        "torch": torch.__version__,
+        "config": model.config.to_dict() if hasattr(model.config, "to_dict") else str(model.config),
+    }, sort_keys=True, default=str).encode("utf-8"))
+    head.update(np.asarray(windows, dtype=np.int64).tobytes())
+    for name, param in sorted(model.model.embed_tokens.named_parameters()):
+        head.update(name.encode("utf-8"))
+        head.update(_tensor_bytes(param))
+    out: dict[int, str] = {}
+    for index in range(wanted[-1] + 1):
+        for name, param in sorted(model.model.layers[index].named_parameters()):
+            head.update(f"{index}.{name}".encode("utf-8"))
+            head.update(_tensor_bytes(param))
+        if index in wanted:
+            mark = head.copy()
+            mark.update(f"layer {index}".encode("utf-8"))
+            out[index] = mark.hexdigest()
+    return out
+
+
+def _cov_disk_path(cache_dir: Path, digest: str) -> Path:
+    return Path(cache_dir) / "key_cov" / f"{digest[:40]}.pt"
+
+
+def _cov_disk_load(cache_dir: Path, digest: str | None):
+    if not digest:
+        return None
+    path = _cov_disk_path(cache_dir, digest)
+    if not path.is_file():
+        return None
+    try:
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        if saved.get("digest") != digest:
+            return None
+        found = ((saved["evals"], saved["evecs"]), int(saved["n_tokens"]))
+        os.utime(path, None)
+        return found
+    except Exception as exc:  # a broken file is recomputed
+        print(f"  key covariance cache unreadable ({exc}); recomputing", flush=True)
+        return None
+
+
+def _cov_disk_save(cache_dir: Path, digest: str | None, found) -> None:
+    if not digest:
+        return
+    path = _cov_disk_path(cache_dir, digest)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        (evals, evecs), n_tokens = found
+        tmp = path.with_name(path.name + ".tmp")
+        torch.save({"digest": digest, "evals": evals, "evecs": evecs, "n_tokens": int(n_tokens)}, tmp)
+        tmp.replace(path)
+        files = sorted(path.parent.glob("*.pt"), key=lambda item: item.stat().st_mtime, reverse=True)
+        for old in files[COV_DISK_KEEP:]:
+            old.unlink(missing_ok=True)
+    except Exception as exc:  # the cache is only a speedup
+        print(f"  key covariance cache not saved ({exc})", flush=True)
+
+
+def _finish_layer_covariance(cov: torch.Tensor, n_tokens: int, layer: int):
+    C = 0.5 * (cov + cov.T)
+    del cov
+    scale = torch.trace(C) / C.shape[0]
+    if not torch.isfinite(scale) or float(scale) <= 0:
+        raise RuntimeError("key covariance is not a usable second moment")
+    evals, evecs = torch.linalg.eigh(C)
+    del C
+    evals = evals.clamp_min(COV_JITTER * scale).contiguous()
+    evecs = evecs.contiguous()
+    print(
+        f"  eigendecomposition of the L{layer} key covariance ({n_tokens} tokens)",
+        flush=True,
+    )
+    return ((evals, evecs), n_tokens)
+
+
+def layer_key_covariance(
+    model, tokenizer, layer: int, cache_dir: Path
+) -> tuple[tuple[torch.Tensor, torch.Tensor], int]:
+    by_layer = _layer_cov_entry(model)["by_layer"]
     layer = int(layer)
-    start_weight = float(start_weight or 0.0)
-    if not 0.0 <= start_weight < 1.0:
-        raise ValueError(f"start weight {start_weight} is not in [0, 1)")
-    cache_key = layer if start_weight == 0.0 else (layer, start_weight)
+    cache_key = _cov_cache_key(layer)
     found = by_layer.get(cache_key)
     if found is None:
         windows = load_ordinary_windows(tokenizer, cache_dir, ORDINARY_TEXT_TOKENS, ORDINARY_SEQ_LEN)
+        digest = _cov_disk_digests(model, [layer], windows).get(layer)
+        found = _cov_disk_load(cache_dir, digest)
+        if found is not None:
+            print(f"  L{layer} key covariance from the disk cache", flush=True)
+            by_layer[cache_key] = found
+            return found
         cov = estimate_key_covariance(model, tokenizer, layer, windows, ORDINARY_BATCH)
         n_tokens = len(windows) * ORDINARY_SEQ_LEN
-        if start_weight > 0.0:
-            starts = start_windows(tokenizer, windows)
-            start_cov = estimate_key_covariance(
-                model, tokenizer, layer, starts, ORDINARY_BATCH * (ORDINARY_SEQ_LEN // START_WINDOW_LEN)
-            )
-            cov = (1.0 - start_weight) * cov + start_weight * start_cov
-            del start_cov
-            n_tokens += len(starts) * len(starts[0])
-            print(
-                f"  prompt starts: {len(starts)} sequences of {len(starts[0])} tokens "
-                f"at weight {start_weight:g}",
-                flush=True,
-            )
-        C = 0.5 * (cov + cov.T)
+        found = _finish_layer_covariance(cov, n_tokens, layer)
         del cov
-        scale = torch.trace(C) / C.shape[0]
-        if not torch.isfinite(scale) or float(scale) <= 0:
-            raise RuntimeError("key covariance is not a usable second moment")
-        evals, evecs = torch.linalg.eigh(C)
-        del C
-        evals = evals.clamp_min(COV_JITTER * scale).contiguous()
-        evecs = evecs.contiguous()
-        found = ((evals, evecs), n_tokens)
         by_layer[cache_key] = found
-        print(
-            f"  eigendecomposition of the L{layer} key covariance ({n_tokens} tokens)",
-            flush=True,
-        )
+        _cov_disk_save(cache_dir, digest, found)
     return found
+
+
+def _covariance_group_size(model, n_layers: int, copies: int) -> int:
+    """How many layers' float32 accumulators fit on the device at once."""
+    device = next(model.parameters()).device
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return max(1, n_layers)
+    width = int(model.model.layers[0].mlp.down_proj.in_features)
+    per = width * width * 4 * max(1, copies)
+    free, _total = torch.cuda.mem_get_info(device)
+    return max(1, min(n_layers, int((free - 1.5e9) // per)))
+
+
+def estimate_key_covariances(
+    model, tokenizer, layers: list[int], windows: list[list[int]], batch_size: int
+) -> dict[int, torch.Tensor]:
+    """Uncentered down_proj key covariance at several layers from one pass.
+
+    The same sums as estimate_key_covariance, one per layer, with the forward
+    stopped after the highest layer. Returns float32 sums on the device and
+    keeps them there; _covariance_from_sum turns one into the float64 average.
+    """
+    layers = sorted({int(layer) for layer in layers})
+    device = next(model.parameters()).device
+    top = layers[-1]
+    states: dict[int, dict] = {layer: {"C": None, "n": 0} for layer in layers}
+    handles = []
+
+    def make_hook(layer):
+        state = states[layer]
+
+        def pre_k(module, args):
+            act = args[0].detach()
+            flat = act.reshape(-1, act.shape[-1]).to(torch.float32)
+            if state["C"] is None:
+                state["C"] = torch.zeros(
+                    flat.shape[-1], flat.shape[-1], dtype=torch.float32, device=flat.device
+                )
+            state["C"].addmm_(flat.transpose(0, 1).contiguous(), flat)
+            state["n"] += int(flat.shape[0])
+            if layer == top:
+                raise _StopAtLayer
+
+        return pre_k
+
+    for layer in layers:
+        handles.append(model.model.layers[layer].mlp.down_proj.register_forward_pre_hook(make_hook(layer)))
+    try:
+        n_win = len(windows)
+        total = n_win * len(windows[0])
+        names = ", ".join(f"L{layer}" for layer in layers)
+        for start, end in chunk_spans(n_win, batch_size):
+            ids = torch.tensor(windows[start:end], dtype=torch.long, device=device)
+            attn = torch.ones_like(ids)
+            try:
+                with torch.no_grad():
+                    model(input_ids=ids, attention_mask=attn, use_cache=False)
+            except _StopAtLayer:
+                pass
+            done = states[top]["n"]
+            if end == n_win or done == total or (start // batch_size) % 8 == 0:
+                print(f"    covariance tokens {done}/{total} ({names})", flush=True)
+    finally:
+        for handle in handles:
+            handle.remove()
+    for layer in layers:
+        if states[layer]["C"] is None or states[layer]["n"] <= 0:
+            raise RuntimeError(f"key covariance collected no tokens at L{layer}")
+    return {layer: states[layer] for layer in layers}
+
+
+def _covariance_from_sum(state: dict) -> torch.Tensor:
+    cov = state["C"].to(dtype=torch.float64, device="cpu")
+    cov /= state["n"]
+    n = state["n"]
+    state["C"] = None
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    print(f"  uncentered covariance from {n} keys, shape {tuple(cov.shape)}", flush=True)
+    return cov
+
+
+def ensure_key_covariances(model, tokenizer, layers, cache_dir: Path) -> None:
+    """Fill layer_key_covariance's cache for every layer at once.
+
+    Only for layers that would be computed now anyway, from the weights now
+    installed: each layer comes from the disk cache when it holds those
+    weights, and the rest are read together, as many layers per WikiText
+    pass as fit on the device, each pass stopped after its highest layer.
+    The numbers match layer_key_covariance's one-layer reads.
+    """
+    by_layer = _layer_cov_entry(model)["by_layer"]
+    missing = sorted({int(layer) for layer in layers if _cov_cache_key(layer) not in by_layer})
+    if not missing:
+        return
+    windows = load_ordinary_windows(tokenizer, cache_dir, ORDINARY_TEXT_TOKENS, ORDINARY_SEQ_LEN)
+    digests = _cov_disk_digests(model, missing, windows)
+    todo = []
+    for layer in missing:
+        found = _cov_disk_load(cache_dir, digests.get(layer))
+        if found is None:
+            todo.append(layer)
+            continue
+        print(f"  L{layer} key covariance from the disk cache", flush=True)
+        by_layer[_cov_cache_key(layer)] = found
+    if not todo:
+        return
+    group = _covariance_group_size(model, len(todo), 1)
+    for first in range(0, len(todo), group):
+        part = todo[first : first + group]
+        sums = estimate_key_covariances(model, tokenizer, part, windows, ORDINARY_BATCH)
+        for layer in part:
+            cov = _covariance_from_sum(sums[layer])
+            n_tokens = len(windows) * ORDINARY_SEQ_LEN
+            found = _finish_layer_covariance(cov, n_tokens, layer)
+            del cov
+            by_layer[_cov_cache_key(layer)] = found
+            _cov_disk_save(cache_dir, digests.get(layer), found)
+        del sums
+
+
+def _lower_layers_stamp(model, layer: int, neurons=None) -> tuple | None:
+    """What a layer's MLP input depends on that a bake can change.
+
+    A bake edits only down_proj weights and adds MLP neurons, so the input
+    at `layer` is fixed by the down_proj weights and neurons below it. The
+    stamp holds float64 sums of each of those, so a read cached under one
+    stamp is reused only while nothing below the layer changed. Pass the
+    model's NeuronMemory as neurons when calling from another module. None
+    (do not cache) while any other forward hook sits below the layer.
+    """
+    if neurons is None:
+        neurons = _NEURON_MEMORY.get(model)
+    allowed = (
+        {handle.id for handle in neurons._hooks.values()} if neurons is not None else set()
+    )
+    lower = [model.model.embed_tokens] + [model.model.layers[i] for i in range(int(layer))]
+    for block in lower:
+        for module in block.modules():
+            if _module_hook_ids(module) - allowed:
+                return None
+    parts: list = []
+    for index in range(int(layer)):
+        weight = model.model.layers[index].mlp.down_proj.weight.detach().to(torch.float64)
+        ramp = torch.arange(1, weight.shape[1] + 1, dtype=torch.float64, device=weight.device)
+        parts.append((
+            float(weight.sum()),
+            float((weight * weight).sum()),
+            float((weight.sum(dim=0) * ramp).sum()),
+        ))
+        del weight, ramp
+    if neurons is not None:
+        for index in sorted(neurons.neurons):
+            if index >= int(layer):
+                continue
+            for item in neurons.neurons[index]:
+                parts.append((
+                    index,
+                    float(item["gate"].double().sum()),
+                    float(item["up"].double().sum()),
+                    float(item["down"].double().sum()),
+                    float((item["down"].double() ** 2).sum()),
+                ))
+    return tuple(parts)
+
+
+_FIRST_KEYS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def first_token_keys(
@@ -2474,6 +2821,13 @@ def first_token_keys(
             firsts.append(token)
     if not firsts:
         return [], np.zeros((0, 0), dtype=np.float32)
+    # The same tokens at the same layer give the same keys while nothing
+    # below the layer changed (_lower_layers_stamp).
+    stamp = _lower_layers_stamp(model, layer)
+    cache_key = (int(layer), tuple(prefix), tuple(firsts), int(batch_size))
+    held = _FIRST_KEYS.setdefault(model, {})
+    if stamp is not None and cache_key in held and held[cache_key][0] == stamp:
+        return list(firsts), held[cache_key][1].copy()
     device = next(model.parameters()).device
     down = model.model.layers[layer].mlp.down_proj
     chunks: list[torch.Tensor] = []
@@ -2483,15 +2837,21 @@ def first_token_keys(
 
         def pre_k(module, args, _found=found):
             _found["k"] = args[0][:, -1].detach().to(torch.float32).cpu()
+            raise _StopAtLayer
 
         handle = down.register_forward_pre_hook(pre_k)
         try:
             with torch.no_grad():
                 model(input_ids=ids, attention_mask=torch.ones_like(ids), use_cache=False)
+        except _StopAtLayer:
+            pass
         finally:
             handle.remove()
         chunks.append(found["k"])
-    return firsts, torch.cat(chunks, dim=0).numpy()
+    keys = torch.cat(chunks, dim=0).numpy()
+    if stamp is not None:
+        held[cache_key] = (stamp, keys.copy())
+    return firsts, keys
 
 
 def start_spill(
@@ -2522,48 +2882,6 @@ def start_spill(
     }
 
 
-def prefix_averaged_key(
-    model,
-    tokenizer,
-    prompts: list[str],
-    subjects: list[str],
-    layer: int,
-    batch_size: int,
-    prefixes: list[str],
-    k_bare: np.ndarray,
-    v_bare: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, float]:
-    """Key averaged over the bare prompt and each prefix, and its target.
-
-    The value keeps the bare prompt's change: the solve must move W k_avg by
-    the same amount the bare solve would move W k_bare, so
-    v_avg = v_bare + W (k_avg - k_bare). Returns (k_avg, v_avg, mean cosine
-    between each bare key and its average).
-    """
-    n = len(prompts)
-    ctx_prompts: list[str] = []
-    ctx_subjects: list[str] = []
-    for prefix in prefixes:
-        for prompt, subject in zip(prompts, subjects):
-            ctx_prompts.append(prefixed_prompt(prefix, prompt))
-            ctx_subjects.append(subject)
-    _h_ctx, k_ctx = capture_subject_mlp(
-        model, tokenizer, ctx_prompts, ctx_subjects, layer, batch_size
-    )
-    if not np.isfinite(k_ctx).all():
-        raise RuntimeError("non-finite MLP key in a prefixed prompt")
-    stacked = k_ctx.reshape(len(prefixes), n, -1)
-    k_avg = (k_bare.astype(np.float64) + stacked.astype(np.float64).sum(axis=0)) / (
-        1 + len(prefixes)
-    )
-    W = model.model.layers[layer].mlp.down_proj.weight.detach().to(torch.float64).cpu().numpy()
-    v_avg = v_bare.astype(np.float64) + (k_avg - k_bare.astype(np.float64)) @ W.T
-    num = (k_bare * k_avg).sum(axis=1)
-    den = np.linalg.norm(k_bare, axis=1) * np.linalg.norm(k_avg, axis=1)
-    cos = float(np.mean(num / np.maximum(den, 1e-12)))
-    return k_avg.astype(np.float32), v_avg.astype(np.float32), cos
-
-
 def predicted_block_output(h: np.ndarray, k: np.ndarray, new_weight, bias) -> np.ndarray:
     """h + new_W k (+ bias) in float64: the block output the solve gives key k."""
     W = torch.as_tensor(new_weight, dtype=torch.float64).cpu().numpy()
@@ -2573,7 +2891,9 @@ def predicted_block_output(h: np.ndarray, k: np.ndarray, new_weight, bias) -> np
     return out.astype(np.float32)
 
 
-def memit_least_squares(weight, bias, keys, values, eigenpair) -> tuple[torch.Tensor, float, list[int]]:
+def memit_least_squares(
+    weight, bias, keys, values, eigenpair, factors_out: dict | None = None
+) -> tuple[torch.Tensor, float, list[int]]:
     W = weight.detach().to(dtype=torch.float64, device="cpu").contiguous()
     K = torch.as_tensor(keys, dtype=torch.float64, device="cpu").T.contiguous()
     V = torch.as_tensor(values, dtype=torch.float64, device="cpu").T.contiguous()
@@ -2596,8 +2916,14 @@ def memit_least_squares(weight, bias, keys, values, eigenpair) -> tuple[torch.Te
     gram = 0.5 * (gram + gram.T)
     gram_scale = torch.trace(gram) / gram.shape[0]
     gram = gram + (1e-8 * gram_scale) * torch.eye(gram.shape[0], dtype=gram.dtype)
-    delta = residual @ torch.linalg.solve(gram, inv_k.T)
+    solved = torch.linalg.solve(gram, inv_k.T)
+    delta = residual @ solved
     new_W = W + delta
+    if factors_out is not None:
+        import edit_log
+
+        u, v = edit_log.compact_factors(residual, solved)
+        factors_out.update(u=u, v=v, alpha=1.0)
     got = new_W @ K
     if bias is not None:
         got = got + bias.detach().to(dtype=torch.float64, device="cpu").unsqueeze(1)
@@ -2660,7 +2986,10 @@ def preserved_weight_update(
         raise RuntimeError(
             f"preserved update shape {tuple(delta.shape)} is not a finite {tuple(W.shape)} change"
         )
-    return delta, {"achieved": (delta @ K_cols).T}
+    import edit_log
+
+    u, v = edit_log.compact_factors(R_cols, solved)
+    return delta, {"achieved": (delta @ K_cols).T, "u": u, "v": v}
 
 
 def _max_key_movement(delta: torch.Tensor, keys) -> float:
@@ -2803,11 +3132,18 @@ def _cell_phrase(hit: dict) -> str:
     )
 
 
-def _hit_rank_key(hit: dict) -> tuple:
-    """Bake try order for one fact: lowest recipient layer first, then the
-    cell's cube accuracy, then lower echo layer, prompt and donor layer."""
+def _layer_order(args) -> str:
+    """up when the run never recorded a choice (every bake before it was up)."""
+    return str(getattr(args, "layer_order", None) or DEFAULT_LAYER_ORDER)
+
+
+def _hit_rank_key(hit: dict, down: bool = False) -> tuple:
+    """Bake try order for one fact: lowest recipient layer first (highest
+    with down), then the cell's cube accuracy, then lower echo layer, prompt
+    and donor layer."""
+    layer = int(hit["recipient_layer"])
     return (
-        int(hit["recipient_layer"]),
+        -layer if down else layer,
         -float(hit["accuracy"]),
         int(hit["echo_layer"]),
         int(hit["variant"]),
@@ -2815,9 +3151,9 @@ def _hit_rank_key(hit: dict) -> tuple:
     )
 
 
-def _ordered_fact_attempts(winning: dict, hits: list[dict]) -> list[dict]:
+def _ordered_fact_attempts(winning: dict, hits: list[dict], down: bool = False) -> list[dict]:
     """Every cell and prompt that hit this fact, the winning one included,
-    lowest recipient layer first.
+    lowest recipient layer first (highest first with down).
 
     The sort is stable and the winning cell goes in first, so it leads any
     exact tie.
@@ -2833,7 +3169,7 @@ def _ordered_fact_attempts(winning: dict, hits: list[dict]) -> list[dict]:
             continue
         seen.add(key)
         cells.append(hit)
-    cells.sort(key=_hit_rank_key)
+    cells.sort(key=lambda hit: _hit_rank_key(hit, down))
     return cells
 
 
@@ -3153,43 +3489,13 @@ def _collect_preserved_terms(
     linear,
     bare_k: np.ndarray,
     bare_v: np.ndarray,
-    edit_prompts: list[str],
-    edit_subjects: list[str],
-    key_prefixes: list[str],
     pin_pairs,
 ) -> dict:
-    """Bare keys, one column per prefix, then a frozen column per kept prompt."""
+    """Bare keys, then a frozen column per kept prompt."""
     residual = _mlp_output_change(linear.weight, linear.bias, bare_k, bare_v)
     keys = [np.asarray(row, dtype=np.float64) for row in bare_k]
     residuals = [np.asarray(row, dtype=np.float64) for row in residual]
     ridges = [PRESERVED_BARE_RIDGE] * len(keys)
-    key_context_cos = None
-    n_prefix_cols = 0
-    if key_prefixes:
-        ctx_prompts: list[str] = []
-        ctx_subjects: list[str] = []
-        for prefix in key_prefixes:
-            for prompt, subject in zip(edit_prompts, edit_subjects):
-                ctx_prompts.append(prefixed_prompt(prefix, prompt))
-                ctx_subjects.append(subject)
-        _h_ctx, k_ctx = capture_subject_mlp(
-            model, tokenizer, ctx_prompts, ctx_subjects, layer, batch_size
-        )
-        if not np.isfinite(k_ctx).all():
-            raise RuntimeError("non-finite MLP key in a prefixed prompt")
-        stacked = np.asarray(k_ctx, dtype=np.float64).reshape(len(key_prefixes), len(edit_prompts), -1)
-        bare = np.asarray(bare_k, dtype=np.float64)
-        cos_rows = []
-        for pref_i in range(len(key_prefixes)):
-            num = (bare * stacked[pref_i]).sum(axis=1)
-            den = np.linalg.norm(bare, axis=1) * np.linalg.norm(stacked[pref_i], axis=1)
-            cos_rows.append(num / np.maximum(den, 1e-12))
-            for fact_i in range(len(edit_prompts)):
-                keys.append(stacked[pref_i, fact_i])
-                residuals.append(np.asarray(residual[fact_i], dtype=np.float64))
-                ridges.append(PRESERVED_PREFIX_RIDGE)
-                n_prefix_cols += 1
-        key_context_cos = float(np.mean(cos_rows))
     held = [query for query, _donor in pin_pairs if not query.get("known")]
     k_kept = None
     if held:
@@ -3215,10 +3521,7 @@ def _collect_preserved_terms(
         "ridges": np.asarray(ridges, dtype=np.float64),
         "bare_r": np.asarray(residual, dtype=np.float64),
         "k_kept": k_kept,
-        "n_prefix_cols": n_prefix_cols,
         "n_kept": 0 if k_kept is None else int(len(k_kept)),
-        "key_context_cos": key_context_cos,
-        "n_key_contexts": 1 + len(key_prefixes),
     }
 
 
@@ -3330,6 +3633,11 @@ def _reinstall_preserved(model, tokenizer, state: dict, layer: int, alpha: float
         "weight_max_abs": installed["weight_max_abs"],
         "rejected": rejected,
         "wrote": not rejected,
+        **(
+            {"edit_factors": {"u": state["edit_u"], "v": state["edit_v"], "alpha": float(alpha)}}
+            if not rejected and "edit_u" in state
+            else {}
+        ),
     }
 
 
@@ -3483,7 +3791,7 @@ def score_collateral(
     batch_size: int,
     cache_dir: Path,
     preserved: bool,
-    start_weight: float = 0.0,
+    keep_ratios: dict | None = None,
 ) -> dict[tuple[str, int], dict]:
     """Collateral of each (fact, recipient layer) the cube hit, before any write.
 
@@ -3504,14 +3812,12 @@ def score_collateral(
         if hit["prompt"] not in prompts:
             prompts.append(hit["prompt"])
     out: dict[tuple[str, int], dict] = {}
+    ensure_key_covariances(model, tokenizer, sorted(by_layer), cache_dir)
     for layer in sorted(by_layer):
         prompts = by_layer[layer]
         subjects = [_subject_for_prompt(bake_pairs, prompt) for prompt in prompts]
         _h, keys = capture_subject_mlp(model, tokenizer, prompts, subjects, layer, batch_size)
-        cov_args = (model, tokenizer, layer, cache_dir)
-        if start_weight:
-            cov_args += (float(start_weight),)
-        eigenpair, _n_tokens = layer_key_covariance(*cov_args)
+        eigenpair, _n_tokens = layer_key_covariance(model, tokenizer, layer, cache_dir)
         directions = collateral_directions(keys, eigenpair, preserved)
         ratios = (
             collateral_ratios(model, tokenizer, texts, layer, batch_size, directions)
@@ -3520,8 +3826,24 @@ def score_collateral(
         )
         for j, prompt in enumerate(prompts):
             out[(prompt, layer)] = summarize_collateral(ratios[:, j], answered_prompts, prompt)
+            if keep_ratios is not None:
+                keep_ratios[(prompt, int(layer))] = (answered_prompts, np.array(ratios[:, j], dtype=np.float32))
         del directions, ratios
     return out
+
+
+# Per (fact prompt, recipient layer): (answered prompts, collateral ratio of
+# each) from this pass's collateral score. Bake tries score the prompts most
+# at risk first (_try_score_order); the order never changes a decision.
+_COLLATERAL_RISK: dict[tuple[str, int], tuple[list[str], np.ndarray]] = {}
+
+
+def _collateral_risk(prompt: str, layer) -> dict[str, float] | None:
+    found = _COLLATERAL_RISK.get((prompt, int(layer)))
+    if found is None:
+        return None
+    prompts, ratios = found
+    return dict(zip(prompts, ratios.tolist()))
 
 
 def _collateral_fields(hit: dict) -> dict:
@@ -3557,6 +3879,7 @@ def _log_collateral(
         flush=True,
     )
     started = time.time()
+    _COLLATERAL_RISK.clear()
     try:
         found = score_collateral(
             model,
@@ -3567,9 +3890,10 @@ def _log_collateral(
             batch_size=args.batch_size,
             cache_dir=args.cache_dir,
             preserved=_weight_update_mode(args) == "preserved",
-            start_weight=_start_weight(args),
+            keep_ratios=_COLLATERAL_RISK,
         )
     except Exception as exc:  # readout only
+        _COLLATERAL_RISK.clear()
         print(f"  collateral: not measured ({exc})", flush=True)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -3645,17 +3969,15 @@ def bake_echo_delta(
     save: bool = True,
     score: bool = True,
     pool: dict[str, list[str]] | None = None,
-    key_prefixes: list[str] | None = None,
     weight_update: str = "classic",
     alpha: float = 1.0,
     keep_retry: bool = False,
-    start_weight: float = 0.0,
 ) -> dict:
     prompts = [query["prompt"] for query, _donor in pairs]
     spill = None
     answers = [donor["answer"] for _query, donor in pairs]
-    key_prefixes = [text for text in (key_prefixes or []) if text]
     retry_state = None
+    edit_factors = None
     n_key_contexts = 1
     key_context_cos = None
     bare_target_rel = None
@@ -3773,10 +4095,7 @@ def bake_echo_delta(
             flush=True,
         )
 
-        cov_args = (model, tokenizer, recipient_layer, cache_dir)
-        if start_weight:
-            cov_args += (float(start_weight),)
-        eigenpair, n_ordinary_tokens = layer_key_covariance(*cov_args)
+        eigenpair, n_ordinary_tokens = layer_key_covariance(model, tokenizer, recipient_layer, cache_dir)
         linear = model.model.layers[recipient_layer].mlp.down_proj
         old_max = float(linear.weight.detach().abs().max())
         retry_state = None
@@ -3790,15 +4109,10 @@ def bake_echo_delta(
                 linear,
                 k,
                 v,
-                edit_prompts,
-                edit_subjects,
-                key_prefixes,
                 pin_pairs,
             )
-            n_key_contexts = terms["n_key_contexts"]
-            key_context_cos = terms["key_context_cos"]
             base_weight = linear.weight.detach().to(dtype=torch.float64, device="cpu")
-            delta_w, _info = preserved_weight_update(
+            delta_w, update_info = preserved_weight_update(
                 base_weight,
                 terms["keys"],
                 terms["residuals"],
@@ -3809,18 +4123,13 @@ def bake_echo_delta(
                 model, tokenizer, recipient_layer, batch_size,
                 prompts, edit_prompts, edit_subjects, k, delta_w,
             )
-            if key_prefixes:
-                print(
-                    f"  preserved key: bare prompt + {len(key_prefixes)} prefixes "
-                    f"as their own columns; "
-                    f"mean cos(bare key, prefix key) = {key_context_cos:.3f}",
-                    flush=True,
-                )
             installed = _install_scaled_update(
                 model, recipient_layer, base_weight, delta_w, alpha
             )
             state = {
                 "delta": delta_w,
+                "edit_u": update_info["u"],
+                "edit_v": update_info["v"],
                 "base_weight": base_weight,
                 "h": h,
                 "k": k,
@@ -3856,7 +4165,7 @@ def bake_echo_delta(
                 f"||Δk - r|| / ||r|| = {algebraic_rel:.3e}  "
                 f"bare vs z* = {bare_target_rel:.4f}  "
                 f"|W| max {old_max:.4f} -> {weight_max_abs:.4f}  "
-                f"keys={n_edit} bare + {terms['n_prefix_cols']} prefix + {terms['n_kept']} kept",
+                f"keys={n_edit} bare + {terms['n_kept']} kept",
                 flush=True,
             )
             if readout["movement"] and terms["n_kept"]:
@@ -3880,29 +4189,13 @@ def bake_echo_delta(
                     linear.weight.copy_(prior_weight)
             if keep_retry:
                 retry_state = state
+            if not rejected:
+                edit_factors = {"u": state["edit_u"], "v": state["edit_v"], "alpha": float(alpha)}
         else:
             solve_k, solve_v = k, v
-            if key_prefixes:
-                solve_k, solve_v, key_context_cos = prefix_averaged_key(
-                    model,
-                    tokenizer,
-                    edit_prompts,
-                    edit_subjects,
-                    recipient_layer,
-                    batch_size,
-                    key_prefixes,
-                    k,
-                    v,
-                )
-                n_key_contexts = 1 + len(key_prefixes)
-                print(
-                    f"  key averaged over {n_key_contexts} contexts "
-                    f"(bare prompt + {len(key_prefixes)} prefixes); "
-                    f"mean cos(bare key, averaged key) = {key_context_cos:.3f}",
-                    flush=True,
-                )
+            classic_factors: dict = {}
             new_weight, algebraic_rel, dropped_keys = memit_least_squares(
-                linear.weight, linear.bias, solve_k, solve_v, eigenpair
+                linear.weight, linear.bias, solve_k, solve_v, eigenpair, factors_out=classic_factors
             )
             if dropped_keys:
                 print(
@@ -3925,17 +4218,7 @@ def bake_echo_delta(
                 flush=True,
             )
 
-            # With an averaged key the bare prompt's own key is not solved
-            # exactly, so the dtype check compares the installed layer with what
-            # the float64 solve predicts for that key, not with z*.
             z_expected = z_star
-            if key_prefixes:
-                z_expected = predicted_block_output(h, k, new_weight, linear.bias)
-                bare_target_rel = _subject_output_error(z_expected, z_star)
-                print(
-                    f"  bare prompt subject output vs z* after the solve = {bare_target_rel:.4f}",
-                    flush=True,
-                )
 
             def _subject_error() -> float:
                 z_hat = capture_layer_at_subject(
@@ -3953,13 +4236,14 @@ def bake_echo_delta(
                 rejected = True
             else:
                 forward_rel = _subject_error()
-                versus = "the solve" if key_prefixes else "z*"
                 print(
-                    f"  subject output vs {versus} relative error ({weight_dtype}) = {forward_rel:.4f}",
+                    f"  subject output vs z* relative error ({weight_dtype}) = {forward_rel:.4f}",
                     flush=True,
                 )
                 if forward_rel > 0.05 and weight_dtype != "float32":
                     rejected = True
+            if not rejected:
+                edit_factors = classic_factors
             if rejected:
                 with torch.no_grad():
                     linear.weight.copy_(prior_weight)
@@ -4027,10 +4311,10 @@ def bake_echo_delta(
         "n": len(prompts),
         "accuracy": accuracy,
         "rows": rows,
-        "start_weight": float(start_weight or 0.0),
         "start_spill": spill,
         **({"alpha": float(alpha)} if weight_update == "preserved" else {}),
         **({"update_retry": retry_state} if retry_state is not None else {}),
+        **({"edit_factors": edit_factors} if wrote and edit_factors else {}),
     }
 
 
@@ -4240,6 +4524,7 @@ def _save_run_settings(run_dir: Path) -> None:
 
 def run(args: argparse.Namespace) -> dict:
     configure_hf_cache(args.cache_dir)
+    _COV_DISK["on"] = getattr(args, "cov_cache", "on") != "off"
     if args.resume is not None:
         return _resume_run(args)
     args.results_dir.mkdir(parents=True, exist_ok=True)
@@ -4409,10 +4694,16 @@ def _invocation_stamp(args) -> dict:
         "recipient_layers": _selected_recipient_layers(args),
         "protocol": str(args.protocol),
         "seed": int(args.seed),
-        "key_prefixes": _key_prefix_count(args),
+        # Bake key prefixes were removed: every plan is bare (0), and a plan
+        # saved with prefixes cannot resume.
+        "key_prefixes": 0,
         "weight_update": _weight_update_mode(args),
-        "start_weight": _start_weight(args),
+        # Prompt starts were removed: every plan is 0, and a plan saved with
+        # them on cannot resume.
+        "start_weight": 0.0,
         "fallback": _fallback_mode(args),
+        "delta_facts_sha256": _file_digest_or_none(getattr(args, "delta_facts", None)),
+        "layer_order": _layer_order(args),
     }
 
 
@@ -4532,6 +4823,8 @@ def _check_resume_plan(plan: dict, args, run_dir: Path) -> None:
         ("weight_update", "weight update"),
         ("start_weight", "prompt-start weight"),
         ("fallback", "fallback"),
+        ("delta_facts_sha256", "Δ facts file"),
+        ("layer_order", "layer order"),
     )
     mismatched = []
     for key, label in labels:
@@ -4550,7 +4843,8 @@ def _check_resume_plan(plan: dict, args, run_dir: Path) -> None:
                 mismatched.append(label)
             continue
         if key == "key_prefixes":
-            # A plan saved before --key-prefixes existed used the bare key.
+            # A plan saved before --key-prefixes existed used the bare key;
+            # a plan saved with prefixes cannot resume (they were removed).
             if int(saved or 0) != int(current):
                 mismatched.append(label)
             continue
@@ -4565,8 +4859,20 @@ def _check_resume_plan(plan: dict, args, run_dir: Path) -> None:
             if saved != current:
                 mismatched.append(label)
             continue
+        if key == "layer_order":
+            # A plan saved before --layer-order existed went up. Without
+            # --layer-order on the command line, resume keeps the run's own.
+            saved = saved or DEFAULT_LAYER_ORDER
+            if saved != current and not getattr(args, "layer_order_given", True):
+                args.layer_order = saved
+                print(f"  resume: keeping this run's layer order ({saved})", flush=True)
+                continue
+            if saved != current:
+                mismatched.append(label)
+            continue
         if key == "start_weight":
-            # A plan saved before --start-weight existed used wikitext windows only.
+            # A plan saved before --start-weight existed used wikitext windows
+            # only; one saved with prompt starts on cannot resume (removed).
             if float(saved or 0.0) != float(current):
                 mismatched.append(label)
             continue
@@ -4898,6 +5204,27 @@ def _commit_bake_cursor(
     _atomic_write_json(run_dir / BAKE_CURSOR_NAME, cursor)
 
 
+def _record_edit(args, what: str, **fields) -> None:
+    """Add one kept edit (or a save) to the run's edit file (edit_log.py).
+
+    A failure here never stops the run: it is printed and the file is marked
+    incomplete, so apply_edits.py will not rebuild from it."""
+    run_dir = getattr(args, "run_dir", None)
+    if run_dir is None:
+        return
+    import edit_log
+
+    try:
+        getattr(edit_log, f"record_{what}")(args, Path(run_dir), **fields)
+    except Exception as exc:  # noqa: BLE001 - the bake must go on
+        print(
+            f"  WARNING: could not save this edit to {edit_log.EDIT_FILE} ({exc}); "
+            "that file is now marked incomplete",
+            flush=True,
+        )
+        edit_log.mark_incomplete(Path(run_dir), f"{what}: {exc}")
+
+
 def _empty_bake_report(model) -> dict:
     return {
         "n_keys": 0,
@@ -4970,6 +5297,7 @@ def _score_fallback_try(
     on_batch,
     undo,
     noun: str,
+    risk: dict[str, float] | None = None,
 ) -> dict:
     """Score the file with a fallback in place; keep rule as a weight step. Calls undo() if it does not stay."""
     scored = score_bake_try(
@@ -4987,6 +5315,8 @@ def _score_fallback_try(
             if args.skip_loss_pct > 0 and same_layer_left
             else None
         ),
+        target_gate=True,
+        risk=risk,
     )
     after_hits = int(scored["hits_at_most"])
     impact = after_hits - before_hits
@@ -4995,17 +5325,24 @@ def _score_fallback_try(
     kept = _bake_step_stays(bool(scored["stopped"]), impact, hit_now)
     if not kept:
         undo()
-    print(
-        f"  impact {'at most ' if scored['stopped'] else ''}{impact:+d}  full file "
-        f"{before_hits}/{before_n} -> {after_hits}/{scored['n']}  "
-        f"{'HIT' if hit_now else 'miss'}  {'kept' if kept else 'removed'}  {noun}  {prompt!r}",
-        flush=True,
-    )
+    if scored.get("target_missed"):
+        print(
+            f"  target missed after {scored['scored']}/{scored['n']} prompts  removed  {noun}  {prompt!r}",
+            flush=True,
+        )
+    else:
+        print(
+            f"  impact {'at most ' if scored['stopped'] else ''}{impact:+d}  full file "
+            f"{before_hits}/{before_n} -> {after_hits}/{scored['n']}  "
+            f"{'HIT' if hit_now else 'miss'}  {'kept' if kept else 'removed'}  {noun}  {prompt!r}",
+            flush=True,
+        )
     return dict(
         status="scored",
         kept=kept,
         impact=impact,
         stopped=bool(scored["stopped"]),
+        target_missed=bool(scored.get("target_missed")),
         scored=int(scored["scored"]),
         hit=hit_now,
         generation=matched["generation"] if matched else "",
@@ -5030,12 +5367,14 @@ def try_mlp_neuron(
     heading: str,
     label: dict,
     on_batch=None,
+    offset: int = 0,
 ) -> dict:
     """Try one bake cell as one extra MLP neuron at its recipient layer.
 
     The neuron sends the layer output at the subject token to z* (mlp_neurons.py),
-    then the file is scored with the same keep rule as a weight step. A neuron
-    that does not stay is removed again. The other weights do not change.
+    or with offset 1 at the first token after the subject, then the file is
+    scored with the same keep rule as a weight step. A neuron that does not
+    stay is removed again. The other weights do not change.
     """
     import mlp_neurons as mn
 
@@ -5056,19 +5395,36 @@ def try_mlp_neuron(
         beta=beta,
         threshold=threshold,
         batch_size=ORDINARY_BATCH,
+        offset=offset,
     )
+    where = "" if not offset else " on the token after the subject"
     out = {
+        "offset": int(offset),
         "threshold": info.get("threshold_share"),
         "wiki_leak": info.get("wikitext_leak"),
         "solve_rel_error": info.get("rel_error"),
     }
+    if info["status"] == "over-leak":
+        out.update(
+            status="unsolved",
+            reason=f"over the WikiText leak budget ({info['leak_budget']:g})",
+            kept=False,
+            over_leak=True,
+        )
+        print(
+            f"  MLP neuron{where} not added at L{layer}: WikiText leak "
+            f"{'n/a' if info.get('wikitext_leak') is None else format(info['wikitext_leak'], '.3f')}"
+            f" stays over {info['leak_budget']:g} up to the top threshold; not scored",
+            flush=True,
+        )
+        return out
     if info["status"] != "added":
         out.update(status="unsolved", reason="no room: the trigger is not positive at the subject", kept=False)
-        print(f"  MLP neuron not added at L{layer}: {out['reason']}", flush=True)
+        print(f"  MLP neuron{where} not added at L{layer}: {out['reason']}", flush=True)
         return out
     leak = info.get("wikitext_leak")
     print(
-        f"  MLP neuron at L{layer}: fires above {info['threshold_share']:.2f} of its subject's trigger"
+        f"  MLP neuron{where} at L{layer}: fires above {info['threshold_share']:.2f} of its token's trigger"
         f" (WikiText leak {'n/a' if leak is None else format(leak, '.3f')}), "
         f"off z* by {100 * info['rel_error']:.2f}%",
         flush=True,
@@ -5086,7 +5442,8 @@ def try_mlp_neuron(
             heading,
             on_batch,
             undo=lambda: memory.pop(layer),
-            noun="MLP neuron",
+            noun="MLP neuron" + where,
+            risk=_collateral_risk(prompt, layer),
         )
     )
     return out
@@ -5158,6 +5515,15 @@ def _stack_one_layer(
         else:
             print("  no kept down_proj; continuing from the original recipient", flush=True)
         _restore_run_neurons(model, run_dir, plan, cursor)
+        import edit_log
+
+        dropped = edit_log.prune_to_cursor(
+            run_dir,
+            plan["plan_id"],
+            {(int(item["fact_index"]), int(item["cell_index"])) for item in cursor["kept"]},
+        )
+        if dropped:
+            print(f"  dropped {dropped} edit(s) the cursor did not keep from {edit_log.EDIT_FILE}", flush=True)
     else:
         plan = _make_bake_plan(
             args,
@@ -5171,6 +5537,9 @@ def _stack_one_layer(
         )
         _atomic_write_json(run_dir / BAKE_PLAN_NAME, plan)
         _drop_other_plan_cursor(run_dir, plan["plan_id"])
+        import edit_log
+
+        edit_log.start_pass(run_dir, int(pass_index))
         cursor = _fresh_cursor(plan)
         print(f"  wrote {run_dir / BAKE_PLAN_NAME}", flush=True)
     for prompt_text in cursor["pinned"]:
@@ -5196,6 +5565,18 @@ def _stack_one_layer(
         fact_before_hits = before_hits
         fact_before_n = before_n
         fact_index = offset - 1
+        # (recipient layer, token offset) where this fact's neuron cannot meet
+        # the WikiText leak budget: no more neuron tries of that fit there for
+        # this fact (weight cells stay). Offset 0 is the subject token, 1 the
+        # token after it; each fit has its own leak result.
+        leak_layers: set[tuple[int, int]] = set()
+        neuron_has_next = False
+        if fallback_mech == "neuron":
+            import mlp_neurons
+
+            neuron_has_next = mlp_neurons.has_token_after_subject(
+                tokenizer, prompt, _subject_for_prompt(bake_pairs, prompt)
+            )
         for attempt_i, hit in enumerate(attempts):
             pending = _next_bake_cell(plan, cursor)
             if pending is None:
@@ -5272,8 +5653,6 @@ def _stack_one_layer(
                 if status in ("unbaked", "done") and isinstance(report, dict):
                     if report.get("start_spill") is not None:
                         extra.setdefault("start_spill", report["start_spill"])
-                    if report.get("start_weight"):
-                        extra.setdefault("start_weight", report["start_weight"])
                 events.emit(
                     "write_step",
                     status=status,
@@ -5290,6 +5669,23 @@ def _stack_one_layer(
                     full_before_hits=fact_before_hits,
                     full_before_n=fact_before_n,
                     **_collateral_fields(hit),
+                    **extra,
+                )
+
+            def _emit_step(**extra) -> None:
+                """One scored step of this cell (every α step and the fallback)."""
+                events.emit(
+                    "bake_step",
+                    index=written_index,
+                    n=n_targets,
+                    pass_index=pass_index,
+                    prompt=prompt,
+                    answer=answer,
+                    recipient_layer=recipient_layer,
+                    echo_layer=int(hit["echo_layer"]),
+                    variant=int(hit["variant"]),
+                    full_before_hits=fact_before_hits,
+                    full_before_n=fact_before_n,
                     **extra,
                 )
 
@@ -5314,13 +5710,63 @@ def _stack_one_layer(
                     **extra,
                 )
 
-            def _fallback_try():
-                """This cell as a fallback neuron, after its weight steps were unbaked."""
-                if fallback_mech is None:
+            def _fit_open(offset: int) -> bool:
+                """This neuron fit can still be tried at this layer for this fact."""
+                if offset and not neuron_has_next:
+                    return False
+                return (recipient_layer, int(offset)) not in leak_layers
+
+            def _neuron_skipped() -> bool:
+                """Every neuron fit of this fact already failed the leak budget at this layer."""
+                if fallback_mech != "neuron" or _fit_open(0) or _fit_open(1):
+                    return False
+                print(
+                    f"  no MLP neuron for {_cell_phrase(hit)}: L{recipient_layer} is over "
+                    "the WikiText leak budget for this fact",
+                    flush=True,
+                )
+                return True
+
+            def _fallback_try(need_loss: bool = True):
+                """This cell as a fallback neuron, after its weight steps were unbaked.
+
+                Neuron: the subject-token fit, then, if it does not stay, the
+                same fit on the token after the subject (none when the subject
+                is the last token). Returns the last fit tried.
+
+                need_loss False: no skip can follow from this try's loss, so its
+                scoring stops as soon as it cannot stay."""
+                if fallback_mech is None or _neuron_skipped():
                     return None
-                print(f"  trying {_cell_phrase(hit)} as an {fallback_noun}", flush=True)
-                _emit_attn("writing")
-                same_left = any(
+                found = None
+                if _fit_open(0):
+                    found = _one_fallback(need_loss, 0)
+                else:
+                    print(
+                        f"  no subject-token MLP neuron for {_cell_phrase(hit)}: L{recipient_layer} "
+                        "is over the WikiText leak budget for this fact",
+                        flush=True,
+                    )
+                if found is not None and found.get("kept"):
+                    return found
+                if not neuron_has_next:
+                    return found
+                if not _fit_open(1):
+                    print(
+                        f"  no next-token MLP neuron for {_cell_phrase(hit)}: L{recipient_layer} "
+                        "is over the WikiText leak budget for this fact",
+                        flush=True,
+                    )
+                    return found
+                if found is not None:
+                    _emit_attn("unbaked", **_attn_fields(found))
+                return _one_fallback(need_loss, 1)
+
+            def _one_fallback(need_loss: bool, offset: int):
+                where = " on the token after the subject" if offset else ""
+                print(f"  trying {_cell_phrase(hit)} as an {fallback_noun}{where}", flush=True)
+                _emit_attn("writing", **({"neuron_offset": offset} if offset else {}))
+                same_left = need_loss and any(
                     int(attempts[j]["recipient_layer"]) == recipient_layer
                     for j in range(attempt_i + 1, len(attempts))
                 )
@@ -5337,7 +5783,10 @@ def _stack_one_layer(
                     "fact_index": int(fact_index),
                     "cell_index": int(attempt_i),
                 }
-                return try_mlp_neuron(
+                if offset:
+                    label["token_offset"] = int(offset)
+                more = {"offset": offset} if offset else {}
+                found = try_mlp_neuron(
                     args,
                     model,
                     tokenizer,
@@ -5350,12 +5799,32 @@ def _stack_one_layer(
                     fact_before_n,
                     same_left,
                     heading=(
-                        f"Full fact accuracy after {fallback_noun} {written_index}/{n_targets} "
+                        f"Full fact accuracy after {fallback_noun}{where} {written_index}/{n_targets} "
                         f"({_cell_phrase(hit)})"
                     ),
                     label=label,
                     on_batch=lambda done, total: _emit_attn("scoring", scored=done, score_n=total),
+                    **more,
                 )
+                if found.get("over_leak"):
+                    leak_layers.add((recipient_layer, int(offset)))
+                if found.get("status") == "scored":
+                    missed = bool(found.get("target_missed"))
+                    _emit_step(
+                        mechanism=fallback_mech,
+                        alpha=None,
+                        step=len(alphas) + 1 + int(offset),
+                        n_steps=len(alphas) + 1 + int(neuron_has_next),
+                        **({"neuron_offset": offset} if offset else {}),
+                        hit=bool(found["hit"]),
+                        impact=None if missed else found["impact"],
+                        impact_at_most=bool(found["stopped"]) and not missed,
+                        target_missed=missed,
+                        scored=int(found["scored"]),
+                        score_n=int(found["after_n"]),
+                        kept=bool(found.get("kept")),
+                    )
+                return found
 
             def _attn_fields(attn: dict) -> dict:
                 fields = {
@@ -5367,6 +5836,8 @@ def _stack_one_layer(
                         "neuron_threshold": attn.get("threshold"),
                         "neuron_wiki_leak": attn.get("wiki_leak"),
                     }
+                    if attn.get("offset"):
+                        fields["neuron_offset"] = int(attn["offset"])
                 if attn.get("status") != "scored":
                     fields["attn_unsolved"] = attn.get("reason") or True
                     return fields
@@ -5379,6 +5850,10 @@ def _stack_one_layer(
                 )
                 if attn["stopped"]:
                     fields.update(impact_at_most=True, scored=attn["scored"], score_n=attn["after_n"])
+                if attn.get("target_missed"):
+                    fields.update(
+                        impact=None, impact_at_most=False, full_after_hits=None, target_missed=True
+                    )
                 return fields
 
             def _keep_fallback(attn: dict) -> None:
@@ -5406,7 +5881,19 @@ def _stack_one_layer(
                 sources_by_prompt.setdefault(prompt, []).append(meta)
                 last_by_layer.setdefault(recipient_layer, _empty_bake_report(model))
                 # Neurons first, then the cursor (like the kept matrix).
-                neuron_memory_for(model).save(run_dir)
+                memory = neuron_memory_for(model)
+                _record_edit(
+                    args,
+                    "neuron",
+                    layer=recipient_layer,
+                    neuron=memory.neurons[int(recipient_layer)][-1],
+                    dtype=_module_dtype(model),
+                    pass_index=int(pass_index),
+                    plan_id=plan["plan_id"],
+                    fact_index=fact_index,
+                    cell_index=attempt_i,
+                )
+                memory.save(run_dir)
                 cursor = _cursor_after_cell(
                     cursor,
                     plan,
@@ -5465,9 +5952,7 @@ def _stack_one_layer(
                         pin_prompts=set(pinned),
                         save=False,
                         score=False,
-                        key_prefixes=key_prefix_texts(args),
                         weight_update=weight_mode,
-                        start_weight=_start_weight(args),
                         alpha=alphas[0],
                         keep_retry=weight_mode == "preserved",
                     )
@@ -5477,7 +5962,7 @@ def _stack_one_layer(
                     report = {
                         key: value
                         for key, value in report.items()
-                        if key != "update_retry"
+                        if key not in ("update_retry", "edit_factors")
                     }
                     report.update(
                         _reinstall_preserved(
@@ -5509,7 +5994,7 @@ def _stack_one_layer(
                         weight_max_abs=max_abs if isinstance(max_abs, (int, float)) else None,
                         **({"alpha": alphas[alpha_index]} if weight_mode == "preserved" else {}),
                     )
-                    attn = _fallback_try()
+                    attn = _fallback_try(need_loss=False)
                     if attn is not None and attn.get("kept"):
                         _keep_fallback(attn)
                         leave = "fact"
@@ -5567,6 +6052,9 @@ def _stack_one_layer(
                     int(attempts[j]["recipient_layer"]) == recipient_layer
                     for j in range(attempt_i + 1, len(attempts))
                 )
+                # Only the last step's loss feeds the skip-loss rule; an
+                # earlier step that cannot stay just moves to the next α.
+                last_step = alpha_index + 1 >= len(alphas)
                 scored_full = score_bake_try(
                     model,
                     tokenizer,
@@ -5583,11 +6071,14 @@ def _stack_one_layer(
                     on_batch=_on_batch,
                     loss_limit=(
                         args.skip_loss_pct / 100.0 * fact_before_n
-                        if args.skip_loss_pct > 0 and same_layer_left
+                        if args.skip_loss_pct > 0 and same_layer_left and last_step
                         else None
                     ),
+                    target_gate=True,
+                    risk=_collateral_risk(prompt, recipient_layer),
                 )
                 stopped_early = bool(scored_full["stopped"])
+                target_missed = bool(scored_full.get("target_missed"))
                 after_hits = int(scored_full["hits_at_most"])
                 after_n = int(scored_full["n"])
                 # When scoring stopped early, impact is an upper bound.
@@ -5601,6 +6092,19 @@ def _stack_one_layer(
                     _restore_down_proj(model, recipient_layer, snap)
                     raise RuntimeError(f"full-file retest has no row for {prompt!r}")
                 kept_write = _bake_step_stays(stopped_early, impact, bool(matched["hit"]))
+                _emit_step(
+                    mechanism="weight",
+                    alpha=alphas[alpha_index] if weight_mode == "preserved" else None,
+                    step=alpha_index + 1,
+                    n_steps=len(alphas),
+                    hit=bool(matched["hit"]),
+                    impact=None if target_missed else impact,
+                    impact_at_most=stopped_early and not target_missed,
+                    target_missed=target_missed,
+                    scored=int(scored_full["scored"]),
+                    score_n=after_n,
+                    kept=kept_write,
+                )
                 # A miss that still raises the file is not the end of this cell.
                 # Smaller steps are scored before the cell is unbaked.
                 missed_fact = (not stopped_early) and impact > 0 and not matched["hit"]
@@ -5608,7 +6112,13 @@ def _stack_one_layer(
                     f"missed the fact at {impact:+d}" if missed_fact else "did not stay"
                 ):
                     continue
-                if stopped_early:
+                if target_missed:
+                    print(
+                        f"  target missed after {scored_full['scored']}/{after_n} prompts  "
+                        f"unbaked  {_cell_phrase(hit)}  {prompt!r}",
+                        flush=True,
+                    )
+                elif stopped_early:
                     print(
                         f"  impact at most {impact:+d} after {scored_full['scored']}/{after_n} "
                         f"prompts  full file {fact_before_hits}/{fact_before_n} -> at most "
@@ -5650,11 +6160,21 @@ def _stack_one_layer(
                             else {}
                         ),
                     }
+                    if target_missed:
+                        # Only the target was settled: no impact to show.
+                        weight_fields.update(
+                            impact=None,
+                            impact_at_most=False,
+                            full_after_hits=None,
+                            target_missed=True,
+                        )
                     attn = None
-                    if fallback_mech is not None:
+                    if fallback_mech is not None and not _neuron_skipped():
                         # Close the weight try's row first; the fallback is its own try.
                         _emit_write("unbaked", **weight_fields)
-                        attn = _fallback_try()
+                        # The fallback's loss matters only when the weight step's
+                        # was big too (skip needs both).
+                        attn = _fallback_try(need_loss=big_loss)
                         if attn.get("kept"):
                             _keep_fallback(attn)
                             leave = "fact"
@@ -5716,6 +6236,32 @@ def _stack_one_layer(
                         )
                     leave = "cell"
                     break
+                kept_weight = _kept_matrix(model, recipient_layer)
+                factors = report.pop("edit_factors", None) if isinstance(report, dict) else None
+                if factors is None:
+                    print("  WARNING: this weight step has no saved update factors", flush=True)
+                    import edit_log
+
+                    edit_log.mark_incomplete(run_dir, f"no factors for L{recipient_layer} {prompt!r}")
+                else:
+                    _record_edit(
+                        args,
+                        "down_proj",
+                        layer=recipient_layer,
+                        before=snap["weight"],
+                        after=kept_weight,
+                        factors=factors,
+                        pass_index=int(pass_index),
+                        plan_id=plan["plan_id"],
+                        fact_index=fact_index,
+                        cell_index=attempt_i,
+                        label={
+                            "prompt": prompt,
+                            "answer": answer,
+                            "cell": _cell_phrase(hit),
+                            "recipient_layer": recipient_layer,
+                        },
+                    )
                 del snap
                 _remember_verdicts(model, scored_full["rows"])
                 preserved[prompt] = {
@@ -5750,9 +6296,10 @@ def _stack_one_layer(
                 _commit_bake_cursor(
                     run_dir,
                     cursor,
-                    weight=_kept_matrix(model, recipient_layer),
+                    weight=kept_weight,
                     layer=recipient_layer,
                 )
+                del kept_weight
                 leave = "fact"
                 break
             if leave == "fact":
@@ -5852,6 +6399,9 @@ def _resume_run(args: argparse.Namespace) -> dict:
         save_path = None
         if kept_facts:
             save_path = _save_edited(model, tokenizer, save_dir)
+            _record_edit(
+                args, "pass_end", model=model, pass_index=int(plan["pass_index"]), saved_to=save_path
+            )
         else:
             print(
                 "\nEvery write had impact zero or worse and was unbaked. "
@@ -5946,6 +6496,31 @@ def _resume_run(args: argparse.Namespace) -> dict:
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
+
+
+def _delta_file_hits(args, model, tokenizer, path: Path) -> list[dict]:
+    """The recipient's hits in the --delta-facts file, with their subject keys.
+
+    Their indices are this file's own, apart from the run's facts; only Δ uses them.
+    """
+    facts = json.loads(path.read_text(encoding="utf-8"))
+    check_fact_subjects(facts)
+    print(f"\nΔ averages over the recipient's hits in {path.name}:", flush=True)
+    data = extract_for_model(
+        model,
+        tokenizer,
+        facts,
+        args.max_new_tokens,
+        EventSink(None),
+        "delta",
+        args.batch_size,
+        pool=_answer_pool(facts),
+    )
+    hits = [rec for rec in data["records"] if rec["known"]]
+    if not hits:
+        raise RuntimeError(f"the recipient answers no fact in {path.name}; no Δ to average")
+    print(f"  Δ averages over {len(hits)}/{len(facts)} facts it answers", flush=True)
+    return hits
 
 
 def _recipient_transfer(
@@ -6064,7 +6639,21 @@ def _recipient_transfer(
         flush=True,
     )
 
-    echo_records = list(train_recs) + [donor for _query, donor in test_pairs]
+    # No donor: Δ averages over the facts the recipient already answers, whose
+    # subject keys do lead to their answer. With a donor, over the trained
+    # facts the Procrustes map is fitted on.
+    delta_recs = list(pin_recs) if no_donor else list(train_recs)
+    delta_path = getattr(args, "delta_facts", None)
+    if delta_path is not None:
+        delta_recs = _delta_file_hits(args, recipient, rec_tok, Path(delta_path))
+    elif no_donor:
+        if not delta_recs:
+            raise SystemExit("The recipient answers no fact in --facts, so there is no Δ to average.")
+        print(f"\nΔ averages over the {len(delta_recs)} facts the recipient answers.", flush=True)
+    # Δ's own rows go last, so each --facts answer keeps its own echo prompt.
+    echo_records = (
+        list(train_recs) + [donor for _query, donor in test_pairs] + delta_recs
+    )
     echo_rows = distinct_echo_rows(echo_records)
     echo_answers = [row["answer"] for row in echo_rows]
     templates = list(args.echo_prompts)
@@ -6090,7 +6679,7 @@ def _recipient_transfer(
         pool=_echo_pool(args),
     )
     if _echo_scale(args) != 1.0:
-        scale_echo_answer_part(echo_sets, train_recs, _echo_scale(args))
+        scale_echo_answer_part(echo_sets, delta_recs, _echo_scale(args))
         print(
             f"  echo scale {_echo_scale(args):g}: z* = mean key + "
             f"{_echo_scale(args):g} x (echo - mean echo)",
@@ -6131,7 +6720,8 @@ def _recipient_transfer(
     print(
         "This pass scores every cell, then bakes every fact any cell "
         "and prompt answered, one at a time, trying that fact's cells "
-        "lowest recipient layer first and retesting the full file "
+        + ("highest" if _layer_order(args) == "down" else "lowest")
+        + " recipient layer first and retesting the full file "
         "after each write.",
         flush=True,
     )
@@ -6191,8 +6781,6 @@ def _recipient_transfer(
         flush=True,
     )
 
-    delta_recs = list(train_recs)
-
     summary_rows = []
     best = None
     fact_hits: list[dict] = []
@@ -6213,6 +6801,18 @@ def _recipient_transfer(
     ]
 
     scored_pairs, n_held = _pairs_to_score(test_pairs)
+    bake_subjects = getattr(args, "bake_subjects", None)
+    if bake_subjects:
+        # Only these subjects can be baked, so only their prompts need trial
+        # answers in each cell. Δ still averages over all of delta_recs.
+        n_all = len(scored_pairs)
+        scored_pairs = only_subject_pairs(scored_pairs, bake_subjects)
+        print(
+            f"\n--bake-subject {', '.join(bake_subjects)}: each cube cell generates trial "
+            f"answers for {len(scored_pairs)} of {n_all} missed prompts; "
+            f"Δ is still averaged over all {len(delta_recs)}",
+            flush=True,
+        )
     cube_store = CubeCellStore(args, recipient_label, pass_index)
     for lB in recipient_order:
         for lD in donor_layers or [None]:
@@ -6521,6 +7121,17 @@ def _recipient_transfer(
         raise RuntimeError("No echo+Δ cell to bake.")
     n_best = len(next(iter(_best_cell_facts(best).values()), []))
     by_layer = _all_hit_facts(best, fact_hits)
+    bake_subjects = getattr(args, "bake_subjects", None)
+    if bake_subjects:
+        n_before = sum(len(facts) for facts in by_layer.values())
+        by_layer = only_bake_subjects(by_layer, bake_subjects)
+        fact_hits = [hit for hit in fact_hits if hit.get("subject", "") in set(bake_subjects)]
+        n_after = sum(len(facts) for facts in by_layer.values())
+        print(
+            f"\n--bake-subject {', '.join(bake_subjects)}: baking {n_after} of "
+            f"{n_before} answered facts; the rest only set Δ.",
+            flush=True,
+        )
     if by_layer:
         _log_collateral(
             args,
@@ -6576,7 +7187,8 @@ def _recipient_transfer(
         n_targets = sum(len(facts) for facts in by_layer.values())
         print(
             f"\n=== Bake {n_targets} echo+Δ facts, each trying every cell and "
-            "prompt that answered it, lowest recipient layer first ===",
+            f"prompt that answered it, {'highest' if _layer_order(args) == 'down' else 'lowest'} "
+            "recipient layer first ===",
             flush=True,
         )
         events.emit(
@@ -6629,12 +7241,6 @@ def _recipient_transfer(
             else "  weight update: classic (exact least squares)",
             flush=True,
         )
-        if _start_weight(args):
-            print(
-                f"  prompt starts: {_start_weight(args):g} of the covariance comes from "
-                f"{START_WINDOW_LEN}-token sequences",
-                flush=True,
-            )
         prompts = [query["prompt"] for query, _donor in test_pairs]
         answers = [donor["answer"] for _query, donor in test_pairs]
         for layer in sorted(by_layer):
@@ -6663,7 +7269,7 @@ def _recipient_transfer(
                 rec_tok,
                 bake_pairs,
                 [
-                    _ordered_fact_attempts(hit, fact_hits)
+                    _ordered_fact_attempts(hit, fact_hits, _layer_order(args) == "down")
                     for hit in owned_facts
                 ],
                 layer,
@@ -6742,6 +7348,7 @@ def _recipient_transfer(
                 rec_pca_comp,
             )
             save_path = _save_edited(recipient, rec_tok, save_dir)
+            _record_edit(args, "pass_end", model=recipient, pass_index=int(pass_index), saved_to=save_path)
             print("\nFacts written:", flush=True)
             for fact in installed_facts:
                 print(f"  {_copied_fact_line(fact)}", flush=True)
@@ -7024,12 +7631,21 @@ def _fact_already_solved(model, prompt: str) -> bool:
     return bool(verdicts and verdicts.get(prompt, False))
 
 
-def _try_score_order(facts: list, target_prompt: str, prior: dict[str, bool] | None) -> list[int]:
+def _try_score_order(
+    facts: list,
+    target_prompt: str,
+    prior: dict[str, bool] | None,
+    risk: dict[str, float] | None = None,
+) -> list[int]:
     """Order a bake try scores the file in: the target, then every prompt
-    that missed before, then the ones that hit before, closest to the target
-    first (same subject, then same relation). Scoring the misses first fixes
-    how much the try can gain, so the hits can stop at the first losses that
-    cancel it."""
+    that missed before, then the ones that hit before. Scoring the misses
+    first fixes how much the try can gain, so the hits can stop at the first
+    losses that cancel it.
+
+    The hits go closest to the target first (same subject, then same
+    relation). With risk (prompt -> collateral ratio of this write), hits
+    that have a ratio go first, highest ratio first, and the rest follow in
+    that same subject/relation order."""
     target = [i for i, fact in enumerate(facts) if fact["prompt"] == target_prompt]
     subject = relation = None
     if target:
@@ -7037,7 +7653,7 @@ def _try_score_order(facts: list, target_prompt: str, prior: dict[str, bool] | N
         relation = facts[target[0]].get("relation")
     taken = set(target)
     misses: list[int] = []
-    hits: list[tuple[int, int]] = []
+    hits: list[tuple] = []
     for i, fact in enumerate(facts):
         if i in taken:
             continue
@@ -7050,9 +7666,13 @@ def _try_score_order(facts: list, target_prompt: str, prior: dict[str, bool] | N
             rank = 1
         else:
             rank = 2
-        hits.append((rank, i))
+        ratio = None if risk is None else risk.get(fact["prompt"])
+        if ratio is not None and np.isfinite(ratio):
+            hits.append((0, -float(ratio), rank, i))
+        else:
+            hits.append((1, 0.0, rank, i))
     hits.sort()
-    return target + misses + [i for _rank, i in hits]
+    return target + misses + [item[-1] for item in hits]
 
 
 def score_bake_try(
@@ -7067,6 +7687,8 @@ def score_bake_try(
     heading: str,
     on_batch=None,
     loss_limit: float | None = None,
+    target_gate: bool = False,
+    risk: dict[str, float] | None = None,
 ) -> dict:
     """Score a written try on the fact file, stopping once it cannot be kept.
 
@@ -7080,15 +7702,27 @@ def score_bake_try(
     scaled up to every prompt that hit before, still point to a loss above
     the limit, so the skip-loss rule can see a big loss proven (the bound
     falls more than loss_limit below before_hits).
+
+    With target_gate, a try also needs its own target to hit (the keep rule,
+    _bake_step_stays), so a target miss ends the scoring: at once when there
+    is no loss_limit (the target is generated alone first), otherwise once a
+    loss above the limit is proven or can no longer happen. The result then
+    has target_missed True. Risk orders the hits (see _try_score_order); it
+    is used only without loss_limit, so the skip-loss rule sees the same
+    order as before.
     """
     n = len(facts)
     prior = _known_verdicts(model)
-    order = _try_score_order(facts, target_prompt, prior)
+    order = _try_score_order(
+        facts, target_prompt, prior, risk if loss_limit is None else None
+    )
     pool = _answer_pool(facts)
     by_index: dict[int, dict] = {}
     hits = 0
     scored = 0
     stopped = False
+    target_missed = False
+    target_index = order[0] if order and facts[order[0]]["prompt"] == target_prompt else None
     prior_hits_total = 0 if prior is None else sum(
         1 for fact in facts if prior.get(fact["prompt"], False)
     )
@@ -7103,13 +7737,20 @@ def score_bake_try(
             return True  # no losses seen yet to scale from
         projected = losses * prior_hits_total / prior_hits_scored - gains
         return projected > loss_limit
-    if on_batch is not None:
-        on_batch(0, n)
-    for start, end in chunk_spans(n, batch_size):
-        chunk = order[start:end]
-        texts = generate_texts(
-            model, tokenizer, [facts[i]["prompt"] for i in chunk], max_new_tokens, 0
-        )
+
+    def big_loss_settled() -> bool:
+        """True when a loss above loss_limit is proven or can no longer happen."""
+        if loss_limit is None:
+            return True
+        if prior is None:
+            return False
+        if before_hits - (hits + (n - scored)) > loss_limit:
+            return True  # proven
+        most_lost = losses + (prior_hits_total - prior_hits_scored) - gains
+        return most_lost <= loss_limit  # cannot happen
+
+    def judge(chunk, texts) -> None:
+        nonlocal hits, gains, losses, prior_hits_scored
         for i, text in zip(chunk, texts):
             fact = facts[i]
             hit = _judge_hit(
@@ -7136,23 +7777,84 @@ def score_bake_try(
                 "generation": text,
                 "hit": bool(hit),
             }
-        scored = end
+
+    def target_is_miss() -> bool:
+        return (
+            target_gate
+            and target_index is not None
+            and target_index in by_index
+            and not by_index[target_index]["hit"]
+        )
+
+    if on_batch is not None:
+        on_batch(0, n)
+    rest = order
+    if target_gate and target_index is not None and loss_limit is None and n > 1:
+        # The target alone first: a miss decides the try before the file.
+        first = [target_index]
+        target = facts[target_index]
+        # Stops as soon as the gold answer is named; the text after it is
+        # not generated, so a later retraction is not seen. The file's
+        # other prompts below stop the same way.
+        judge(
+            first,
+            generate_texts(
+                model,
+                tokenizer,
+                [target["prompt"]],
+                max_new_tokens,
+                0,
+                stop_at_answers=[(target["answer"], target.get("relation", ""))],
+            ),
+        )
+        scored = 1
+        rest = order[1:]
         if on_batch is not None:
             on_batch(scored, n)
-        if scored < n and hits + (n - scored) <= before_hits and not big_loss_open():
-            stopped = True
-            break
+        if target_is_miss():
+            stopped = target_missed = True
+    if not stopped:
+        offset = scored
+        for start, end in chunk_spans(len(rest), batch_size):
+            chunk = rest[start:end]
+            texts = generate_texts(
+                model,
+                tokenizer,
+                [facts[i]["prompt"] for i in chunk],
+                max_new_tokens,
+                0,
+                stop_at_answers=[
+                    (facts[i]["answer"], facts[i].get("relation", "")) for i in chunk
+                ],
+            )
+            judge(chunk, texts)
+            scored = offset + end
+            if on_batch is not None:
+                on_batch(scored, n)
+            if scored >= n:
+                break
+            if hits + (n - scored) <= before_hits and not big_loss_open():
+                stopped = True
+                break
+            if target_is_miss() and big_loss_settled():
+                stopped = target_missed = True
+                break
     rows = [by_index[i] for i in sorted(by_index)]
     print(f"\n=== {heading}: {n} facts ===", flush=True)
     if stopped:
         most = hits + (n - scored)
+        why = (
+            "the target missed, so the try cannot stay"
+            if target_missed
+            else f"so the file ends at most {most}/{n}, not above {before_hits}/{n}"
+        )
         print(
-            f"  stopped after {scored}/{n}: {hits} hits so far, so the file ends at "
-            f"most {most}/{n}, not above {before_hits}/{n}",
+            f"  stopped after {scored}/{n}: {hits} hits so far, {why}",
             flush=True,
         )
         return {
             "stopped": True,
+            "target_missed": target_missed,
             "hits": None,
             "hits_at_most": most,
             "scored": scored,
@@ -7171,6 +7873,7 @@ def score_bake_try(
     print(f"  full fact accuracy: {hits}/{n} ({accuracy:.3f})", flush=True)
     return {
         "stopped": False,
+        "target_missed": False,
         "hits": hits,
         "hits_at_most": hits,
         "scored": n,
@@ -7233,9 +7936,7 @@ def _run(args: argparse.Namespace, events: EventSink) -> dict:
         strict_scorer=answer_judge.VERSION,
         echo_pool=_echo_pool(args),
         echo_scale=_echo_scale(args),
-        key_prefixes=_key_prefix_count(args),
         weight_update=_weight_update_mode(args),
-        start_weight=_start_weight(args),
     )
 
     if getattr(args, "no_donor", False):
@@ -7547,8 +8248,6 @@ def _run(args: argparse.Namespace, events: EventSink) -> dict:
         "full_accuracy": first_full,
         "later_bakes": later_bakes,
         "final_accuracy": final_accuracy,
-        "key_prefixes": _key_prefix_count(args),
-        "start_weight": _start_weight(args),
     }
     out_path = args.run_dir / "summary.json"
     out_path.write_text(json.dumps(result, indent=2, default=_json_default), encoding="utf-8")
@@ -7633,10 +8332,6 @@ def _run(args: argparse.Namespace, events: EventSink) -> dict:
             f"Final full file: {final['hits']}/{final['n']} ({final['accuracy']:.3f})",
             flush=True,
         )
-    if result["key_prefixes"]:
-        print(f"Bake key:   averaged over the bare prompt + {result['key_prefixes']} prefixes", flush=True)
-    if result.get("start_weight"):
-        print(f"Prompt starts: {result['start_weight']:g} of the bake covariance", flush=True)
     events.emit(
         "run_complete",
         **result["best"] if result.get("best") else {},

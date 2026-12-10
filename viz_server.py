@@ -58,8 +58,8 @@ LEGACY_ECHO_POOL = "last"
 ECHO_POOLS = ("last", "mean", "first-last")
 DEFAULT_ECHO_POOL = "mean"
 ECHO_SCALES = (1.0, 1.5, 2.0, 3.0)
-KEY_PREFIX_CHOICES = (0, 5, 10, 20)
-START_WEIGHT_CHOICES = (0.0, 0.25, 0.5, 0.75)
+# The bake's cell order: bottom up (R0 -> R6) or top down (R6 -> R0).
+LAYER_ORDERS = ("up", "down")
 BATCH_SIZE_CHOICES = (72, 128, 192, 256)
 DEFAULT_BATCH_SIZE = 256
 DEFAULT_BENCH_BASE = "library/weights/SmolLM2-1.7B"
@@ -74,6 +74,7 @@ _ABS_PATH_RE = re.compile(r"^[A-Za-z]:")
 _run_lock = threading.Lock()
 _run_proc: subprocess.Popen | None = None
 _run_kind: str | None = None
+_console_proc: subprocess.Popen | None = None
 _user_stop = False
 _queued_fast_exits: int | None = None
 _queued_restart_state: dict | None = None
@@ -261,10 +262,10 @@ def run_options() -> dict:
             "echo_pool": DEFAULT_ECHO_POOL,
             "echo_scale": 1,
             "auto_restart": False,
-            "key_prefixes": 0,
             "weight_update": "preserved",
-            "start_weight": 0,
+            "layer_order": "up",
             "batch_size": DEFAULT_BATCH_SIZE,
+            "delta_facts": "",
         },
         "max_passes": MAX_PASSES,
         "busy": busy,
@@ -356,6 +357,75 @@ def _read_json_object(path: Path) -> dict | None:
     except (OSError, json.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def run_log_command() -> str:
+    """PowerShell line that follows the run's console output."""
+    return f"Get-Content -LiteralPath '{RESULTS_DIR / 'viz_run.log'}' -Wait -Tail 50"
+
+
+def _run_console_pids() -> list[int]:
+    """Output windows that run_console.ps1 has open, including ones from an
+    earlier viz server."""
+    if sys.platform != "win32":
+        return []
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name = 'powershell.exe'\" | "
+        "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and "
+        "$_.CommandLine -like '*run_console.ps1*' } | "
+        "ForEach-Object { $_.ProcessId }"
+    )
+    try:
+        completed = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [int(line.strip()) for line in completed.stdout.splitlines() if line.strip().isdigit()]
+
+
+def open_run_console() -> bool:
+    """Open a window on this PC that shows the run's output as it is written.
+
+    Windows only. The window only reads viz_run.log and viz_run.err, so the run,
+    Stop and auto-restart do not depend on it. An open window follows the next
+    run too, so a second one is not opened. PLATO_RUN_CONSOLE=0 turns this off.
+    Returns True when a window is open.
+    """
+    global _console_proc
+    if sys.platform != "win32" or os.environ.get("PLATO_RUN_CONSOLE", "1") == "0":
+        return False
+    if _console_proc is not None and _console_proc.poll() is None:
+        return True
+    if _run_console_pids():
+        return True
+    command = [
+        "powershell",
+        "-NoProfile",
+        "-NoExit",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(ROOT / "run_console.ps1"),
+        "-Log",
+        str(RESULTS_DIR / "viz_run.log"),
+        "-Err",
+        str(RESULTS_DIR / "viz_run.err"),
+    ]
+    try:
+        _console_proc = subprocess.Popen(
+            command,
+            cwd=str(ROOT),
+            creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        )
+    except OSError:
+        _console_proc = None
+        return False
+    return True
 
 
 def _pid_alive(pid: int) -> bool:
@@ -785,6 +855,10 @@ def _derived_settings(run_dir: Path, facts_by_sha: dict[str, str]) -> tuple[dict
     prompts = Path(str(stamp.get("prompts") or "")).name
     if not prompts or not (PROMPTS_DIR / prompts).is_file():
         return None, "its prompt library is no longer in library/prompts"
+    if int(stamp.get("key_prefixes") or 0):
+        return None, "it used a bake key with prefixes, which was removed"
+    if float(stamp.get("start_weight") or 0):
+        return None, "it used prompt starts, which was removed"
     donor = start.get("donor")
     settings = {
         "facts": facts,
@@ -796,12 +870,12 @@ def _derived_settings(run_dir: Path, facts_by_sha: dict[str, str]) -> tuple[dict
         "recipient_layers": [int(x) for x in stamp.get("recipient_layers") or LEGACY_LAYERS],
         "echo_pool": str(start.get("echo_pool") or LEGACY_ECHO_POOL),
         "echo_scale": float(start.get("echo_scale") or 1),
-        "key_prefixes": int(stamp.get("key_prefixes") or 0),
-        "start_weight": float(stamp.get("start_weight") or 0),
         # A plan saved before the choice existed used the exact solve.
         "weight_update": stamp.get("weight_update")
         if stamp.get("weight_update") in ("classic", "preserved")
         else "classic",
+        # A plan saved before the choice existed went bottom up.
+        "layer_order": "down" if stamp.get("layer_order") == "down" else "up",
     }
     return settings, ""
 
@@ -1183,6 +1257,9 @@ def start_run(
     weight_update = choose_weight_update(payload)
     if weight_update not in ("classic", "preserved"):
         return 400, {"error": "Choose Current or Preserved for the weight update."}
+    layer_order = payload.get("layer_order") or "up"
+    if layer_order not in LAYER_ORDERS:
+        return 400, {"error": "Choose bottom up or top down for the layer order."}
     facts = payload.get("facts")
     prompts = payload.get("prompts")
     donor = payload.get("donor")
@@ -1193,11 +1270,17 @@ def start_run(
     allowed_weights = {row["id"] for row in list_weights()}
     if facts not in allowed_facts:
         return 400, {"error": "Choose a questions file."}
+    # Empty: Δ averages over the questions file's own hits.
+    delta_facts = payload.get("delta_facts") or ""
+    if delta_facts and delta_facts not in allowed_facts:
+        return 400, {"error": "Choose the facts file Δ averages over."}
     if prompts not in allowed_prompts:
         return 400, {"error": "Choose a prompt library."}
     no_donor = donor in (None, "", "none")
     if (not no_donor and donor not in allowed_weights) or recipient not in allowed_weights:
         return 400, {"error": "Choose donor and recipient weights."}
+    if delta_facts and not no_donor:
+        return 400, {"error": "Averaging Δ over another file needs no donor."}
     if type(passes) is not int or not 1 <= passes <= MAX_PASSES:
         return 400, {"error": f"Choose between 1 and {MAX_PASSES} passes."}
     echo_layers = payload.get("echo_layers", list(DEFAULT_ECHO_LAYERS))
@@ -1220,13 +1303,6 @@ def start_run(
     auto_restart = payload.get("auto_restart", False)
     if not isinstance(auto_restart, bool):
         return 400, {"error": "Restart after a crash must be on or off."}
-    key_prefixes = payload.get("key_prefixes", 0)
-    if type(key_prefixes) is not int or key_prefixes not in KEY_PREFIX_CHOICES:
-        return 400, {"error": "Choose a bake key context of 0, 5, 10 or 20 prefixes."}
-    start_weight = payload.get("start_weight", 0)
-    if type(start_weight) not in (int, float) or float(start_weight) not in START_WEIGHT_CHOICES:
-        return 400, {"error": "Choose prompt starts of off, 25%, 50% or 75%."}
-    start_weight = float(start_weight)
     batch_size = payload.get("batch_size", DEFAULT_BATCH_SIZE)
     if type(batch_size) is not int or batch_size not in BATCH_SIZE_CHOICES:
         return 400, {"error": "Choose a batch size of 72, 128, 192 or 256."}
@@ -1260,11 +1336,11 @@ def start_run(
         echo_pool,
         "--echo-scale",
         f"{float(echo_scale):g}",
-        "--key-prefixes",
-        str(key_prefixes),
         "--weight-update",
         weight_update,
-        *(["--start-weight", f"{start_weight:g}"] if start_weight else []),
+        "--layer-order",
+        layer_order,
+        *(["--delta-facts", str(FACTS_DIR / delta_facts)] if delta_facts else []),
         "--batch-size",
         str(batch_size),
     ]
@@ -1278,12 +1354,13 @@ def start_run(
         "recipient_layers": list(recipient_layers),
         "echo_pool": echo_pool,
         "echo_scale": float(echo_scale),
-        "key_prefixes": key_prefixes,
         "weight_update": weight_update,
-        "start_weight": start_weight,
+        "layer_order": layer_order,
         "batch_size": batch_size,
         "auto_restart": auto_restart,
     }
+    if delta_facts:
+        saved["delta_facts"] = delta_facts
     # Same command as a new run, plus --resume when the payload names a run directory.
     resume = payload.get("resume")
     if resume not in (None, ""):
@@ -1331,7 +1408,16 @@ def start_run(
         _run_proc = proc
         _run_kind = "run"
         threading.Thread(target=_watch_run, args=(proc, stdout, stderr), daemon=True).start()
-    return 200, {"ok": True, "pid": proc.pid, "auto_restart": auto_restart}
+    # Only for a start from the dashboard. An auto-restart appends to the same
+    # log, so a window that is still open keeps showing it.
+    if not append_logs:
+        open_run_console()
+    return 200, {
+        "ok": True,
+        "pid": proc.pid,
+        "auto_restart": auto_restart,
+        "log_command": run_log_command(),
+    }
 
 
 def _kill_tree(pid: int) -> None:
@@ -1590,16 +1676,9 @@ def start_fact_test(payload: dict) -> tuple[int, dict]:
     echo_scale = payload.get("echo_scale", 1)
     if type(echo_scale) not in (int, float) or float(echo_scale) not in ECHO_SCALES:
         return 400, {"error": "Choose an answer strength of 1, 1.5, 2 or 3."}
-    key_prefixes = payload.get("key_prefixes", 0)
-    if type(key_prefixes) is not int or key_prefixes not in KEY_PREFIX_CHOICES:
-        return 400, {"error": "Choose a bake key context of 0, 5, 10 or 20 prefixes."}
     weight_update = payload.get("weight_update", "preserved")
     if weight_update not in ("classic", "preserved"):
         return 400, {"error": "Choose Current or Preserved for the weight update."}
-    start_weight = payload.get("start_weight", 0)
-    if type(start_weight) not in (int, float) or float(start_weight) not in START_WEIGHT_CHOICES:
-        return 400, {"error": "Choose prompt starts of off, 25%, 50% or 75%."}
-    start_weight = float(start_weight)
     batch_size = payload.get("batch_size", DEFAULT_BATCH_SIZE)
     if type(batch_size) is not int or batch_size not in BATCH_SIZE_CHOICES:
         return 400, {"error": "Choose a batch size of 72, 128, 192 or 256."}
@@ -1640,12 +1719,8 @@ def start_fact_test(payload: dict) -> tuple[int, dict]:
         echo_pool,
         "--echo-scale",
         f"{float(echo_scale):g}",
-        "--key-prefixes",
-        str(key_prefixes),
         "--weight-update",
         weight_update,
-        "--start-weight",
-        f"{start_weight:g}",
         "--batch-size",
         str(batch_size),
         "--out",
@@ -1763,6 +1838,44 @@ def stop_run() -> tuple[int, dict]:
     return 200, {"ok": True, "id": run_id, "stopped": len(pids)}
 
 
+
+RUN_ID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_.-]*$")
+
+
+def run_edits_compact(run_id: str) -> tuple[int, dict | str]:
+    """GET /api/runs/<id>/edits.json: every edit as one compact array (edit_log.to_compact)."""
+    import edit_log
+
+    if not RUN_ID_RE.match(run_id or "") or ".." in run_id:
+        return 404, {"error": "No run with that id."}
+    path = RESULTS_DIR / "runs" / run_id / edit_log.EDIT_FILE
+    if not path.is_file():
+        return 404, {"error": "This run has no edits file."}
+    try:
+        return 200, edit_log.compact_json(edit_log.EditFile.read(path))
+    except Exception as exc:  # noqa: BLE001
+        return 500, {"error": str(exc)}
+
+
+def run_edits(run_id: str) -> tuple[int, dict]:
+    """GET /api/runs/<id>/edits: the run's edits.safetensors as an ordered list."""
+    import edit_log
+
+    if not RUN_ID_RE.match(run_id or "") or ".." in run_id:
+        return 404, {"error": "No run with that id."}
+    run_dir = RESULTS_DIR / "runs" / run_id
+    if not run_dir.is_dir():
+        return 404, {"error": "No run with that id."}
+    path = run_dir / edit_log.EDIT_FILE
+    if not path.is_file():
+        return 200, {"run_id": run_id, "exists": False, "passes": []}
+    try:
+        listed = edit_log.listing(edit_log.read_ops(path))
+    except Exception as exc:  # noqa: BLE001 - a half-written file reads again next poll
+        return 200, {"run_id": run_id, "exists": True, "error": str(exc), "passes": []}
+    return 200, {"run_id": run_id, "exists": True, "file": edit_log.EDIT_FILE,
+                 "bytes": path.stat().st_size, **listed}
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -1865,6 +1978,25 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             self._send_json(200, page)
             return
+        if path.startswith("/api/runs/") and path.endswith("/edits.json"):
+            run_id = path[len("/api/runs/") : -len("/edits.json")]
+            status, payload = run_edits_compact(run_id)
+            if isinstance(payload, dict):
+                self._send_json(status, payload)
+                return
+            body = payload.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{run_id}-edits.json"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path.startswith("/api/runs/") and path.endswith("/edits"):
+            run_id = path[len("/api/runs/") : -len("/edits")]
+            status, payload = run_edits(run_id)
+            self._send_json(status, payload)
+            return
         if path.startswith("/api/fact-tests/"):
             test_id = path[len("/api/fact-tests/") :]
             result = _read_fact_result(test_id)
@@ -1888,6 +2020,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/runs/stop":
             code, body = stop_run()
             self._send_json(code, body)
+            return
+        if path == "/api/runs/console":
+            opened = open_run_console()
+            self._send_json(200, {"ok": True, "opened": opened, "log_command": run_log_command()})
             return
         if path not in {"/api/runs", "/api/runs/resume", "/api/benchmarks", "/api/fact-tests"}:
             self.send_error(404, "Not found")

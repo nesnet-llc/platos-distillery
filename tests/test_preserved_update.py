@@ -71,7 +71,7 @@ class PreservedSolveTest(unittest.TestCase):
         width = 4
         k = np.eye(width, dtype=np.float64)[:2]
         residual = np.array([[1.0, 0.5, -0.25], [0.0, 2.0, 1.0]], dtype=np.float64)
-        ridges = np.array([st.PRESERVED_BARE_RIDGE, st.PRESERVED_PREFIX_RIDGE])
+        ridges = np.array([st.PRESERVED_BARE_RIDGE, 1.0])
         weight = torch.zeros(3, width, dtype=torch.float64)
         pair = _identity_pair(width)
         full, _info = st.preserved_weight_update(weight, k, residual, ridges, pair)

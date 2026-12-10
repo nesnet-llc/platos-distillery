@@ -22,10 +22,15 @@ Each neuron fires on one subject token:
   WikiText token.
 - down column = (z* - z0) / act, so the layer output at the subject is z*
   exactly (the MLP comes after attention, so nothing else moves at that token).
+- offset 1: the same fit on the first token after the subject instead (its
+  MLP input for k, a, gate and up; its layer output for z0), so the layer
+  output at that later token is z*. The bake tries it when the subject's
+  neuron did not stay.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -52,6 +57,8 @@ class NeuronMemory:
         self.stats: dict[int, dict] = {}
         self._packed: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
         self._hooks: dict[int, object] = {}
+        # layer -> (stamp, windows key, MLP inputs per window batch on the CPU)
+        self.window_inputs: dict[int, tuple] = {}
 
     @property
     def device(self):
@@ -206,13 +213,23 @@ def layer_stats(model, windows, layer: int, batch_size: int) -> dict:
         acc["outer"] += x.T @ x
         acc["n"] += x.shape[0]
 
-    handle = model.model.layers[layer].mlp.register_forward_pre_hook(pre)
+    def stop(module, args):
+        raise st._StopAtLayer
+
+    handles = [
+        model.model.layers[layer].mlp.register_forward_pre_hook(pre),
+        model.model.layers[layer].mlp.register_forward_pre_hook(stop),
+    ]
     try:
         for ids, mask in _window_batches(model, windows, batch_size):
-            with torch.no_grad():
-                model(input_ids=ids, attention_mask=mask, use_cache=False)
+            try:
+                with torch.no_grad():
+                    model(input_ids=ids, attention_mask=mask, use_cache=False)
+            except st._StopAtLayer:
+                pass
     finally:
-        handle.remove()
+        for handle in handles:
+            handle.remove()
     n = acc["n"]
     mu = acc["sum"] / n
     cov = acc["outer"] / n - torch.outer(mu, mu)
@@ -222,11 +239,19 @@ def layer_stats(model, windows, layer: int, batch_size: int) -> dict:
     return {"mu": mu.to(torch.float32), "e": e.to(torch.float32)}
 
 
-def _at_subject(model, tokenizer, prompt: str, subject: str, layer: int):
-    """(MLP input, layer output) at the prompt's subject token."""
+def has_token_after_subject(tokenizer, prompt: str, subject: str) -> bool:
+    """False when the subject is the prompt's last token."""
+    ids = tokenizer(prompt, add_special_tokens=True)["input_ids"]
+    return st.last_subject_index(tokenizer, prompt, subject) + 1 < len(ids)
+
+
+def _at_subject(model, tokenizer, prompt: str, subject: str, layer: int, offset: int = 0):
+    """(MLP input, layer output) at the prompt's subject token, or `offset` tokens after it."""
     device = next(model.parameters()).device
     batch = st.collate_prompts(tokenizer, [prompt], device, [subject])
-    pos = int(batch["positions"][0])
+    pos = int(batch["positions"][0]) + int(offset)
+    if not 0 <= pos < int(batch["input_ids"].shape[1]):
+        raise ValueError(f"{prompt!r} has no token {offset} after its subject")
     seen = {}
     block = model.model.layers[layer]
 
@@ -279,21 +304,53 @@ def mlp_inputs_at_subjects(model, tokenizer, prompts, subjects, layer: int, batc
     return torch.cat(rows, dim=0)
 
 
-def _ab_on_windows(model, windows, layer: int, proj: torch.Tensor, e: torch.Tensor, batch_size: int):
-    a_out, b_out = [], []
+def _windows_key(windows, batch_size: int) -> tuple:
+    digest = hashlib.sha256(np.asarray(windows, dtype=np.int64).tobytes()).hexdigest()
+    return (len(windows), int(batch_size), digest)
+
+
+def window_mlp_inputs(model, windows, layer: int, batch_size: int, memory: NeuronMemory | None = None) -> list:
+    """The MLP input at `layer` for each window batch, as the model holds it, on the CPU.
+
+    Each forward stops at the layer. With a memory the reads are kept per
+    layer and reused while nothing below the layer changed
+    (st._lower_layers_stamp), so a neuron try does not rerun WikiText.
+    """
+    layer = int(layer)
+    stamp = st._lower_layers_stamp(model, layer, memory) if memory is not None else None
+    wkey = _windows_key(windows, batch_size) if stamp is not None else None
+    if stamp is not None:
+        held = memory.window_inputs.get(layer)
+        if held is not None and held[0] == stamp and held[1] == wkey:
+            return held[2]
+    chunks: list[torch.Tensor] = []
 
     def pre(module, args):
-        x = args[0].detach().to(torch.float32).reshape(-1, args[0].shape[-1])
-        a_out.append((x @ proj.to(x.device)).cpu())
-        b_out.append((x @ e.to(x.device)).cpu())
+        chunks.append(args[0].detach().cpu())
+        raise st._StopAtLayer
 
     handle = model.model.layers[layer].mlp.register_forward_pre_hook(pre)
     try:
         for ids, mask in _window_batches(model, windows, batch_size):
-            with torch.no_grad():
-                model(input_ids=ids, attention_mask=mask, use_cache=False)
+            try:
+                with torch.no_grad():
+                    model(input_ids=ids, attention_mask=mask, use_cache=False)
+            except st._StopAtLayer:
+                pass
     finally:
         handle.remove()
+    if stamp is not None:
+        memory.window_inputs[layer] = (stamp, wkey, chunks)
+    return chunks
+
+
+def _ab_on_windows(model, windows, layer: int, proj: torch.Tensor, e: torch.Tensor, batch_size: int, memory=None):
+    device = next(model.parameters()).device
+    a_out, b_out = [], []
+    for chunk in window_mlp_inputs(model, windows, layer, batch_size, memory):
+        x = chunk.to(device).to(torch.float32).reshape(-1, chunk.shape[-1])
+        a_out.append((x @ proj.to(x.device)).cpu())
+        b_out.append((x @ e.to(x.device)).cpu())
     if not a_out:
         return torch.zeros(0), torch.zeros(0)
     return torch.cat(a_out), torch.cat(b_out)
@@ -338,16 +395,21 @@ def add_neuron(
     threshold: float = DEFAULT_THRESHOLD,
     leak: float = DEFAULT_LEAK,
     batch_size: int = 4,
+    offset: int = 0,
 ) -> dict:
     """Add one neuron that sends this prompt's subject token to z* at `layer`.
 
-    Returns its numbers; status "added" or "no-room" (nothing added)."""
+    offset 1 fits the first token after the subject instead, with the same
+    formula, z* and leak budget. Returns its numbers; status "added",
+    "no-room" or "over-leak" (nothing added). over-leak: no threshold up to
+    THRESHOLD_TOP x own keeps every WikiText token at or under `leak` of the
+    fitted token's strength."""
     model = memory.model
     layer = int(layer)
     if layer not in memory.stats:
         memory.stats[layer] = layer_stats(model, windows, layer, batch_size)
     mu, e = memory.stats[layer]["mu"], memory.stats[layer]["e"]
-    x_s, z0 = _at_subject(model, tokenizer, prompt, subject, layer)
+    x_s, z0 = _at_subject(model, tokenizer, prompt, subject, layer, offset)
     mu, e = mu.to(x_s.device), e.to(x_s.device)
     k = x_s - mu
     kk = float(k @ k)
@@ -359,8 +421,18 @@ def add_neuron(
     own = a_s / b_s
     if own <= 0:
         return {"status": "no-room", "e_dot_x": b_s, "own_ratio": own}
-    a_w, b_w = _ab_on_windows(model, windows, layer, proj, e, batch_size)
+    a_w, b_w = _ab_on_windows(model, windows, layer, proj, e, batch_size, memory)
     theta, share = pick_threshold(a_w, b_w, a_s, b_s, beta, threshold, leak)
+    if not share <= leak:
+        return {
+            "status": "over-leak",
+            "theta": theta,
+            "own_ratio": own,
+            "threshold_share": theta / own,
+            "wikitext_leak": share if np.isfinite(share) else None,
+            "leak_budget": leak,
+            "e_dot_x": b_s,
+        }
     gate = beta * (proj - theta * e) / b_s
     up = proj
     index = memory.add(layer, gate.cpu().numpy(), up.cpu().numpy(), np.zeros(z0.shape[0], dtype=np.float32), label)
@@ -371,7 +443,7 @@ def add_neuron(
         return {"status": "no-room", "e_dot_x": b_s, "own_ratio": own, "act_on_subject": act_s}
     target = torch.as_tensor(np.asarray(z_star, dtype=np.float32), device=z0.device)
     memory.set_down(layer, index, ((target - z0) / act_s).cpu().numpy())
-    _x1, z1 = _at_subject(model, tokenizer, prompt, subject, layer)
+    _x1, z1 = _at_subject(model, tokenizer, prompt, subject, layer, offset)
     gap = float((target - z0).norm())
     err = float((target - z1).norm()) / gap if gap else 0.0
     wiki_share = share if np.isfinite(share) else None

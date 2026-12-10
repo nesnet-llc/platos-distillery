@@ -64,7 +64,7 @@ class ResumeDialogTest(unittest.TestCase):
                 "recipient": "library/weights/SmolLM2-1.7B",
                 "echo_layers": [16, 17],
                 "recipient_layers": [0, 1],
-                "key_prefixes": 10,
+                "key_prefixes": 0,
                 "n_targets": 326,
             })
             _write(run_dir / "bake_cursor.json", {
@@ -100,11 +100,20 @@ class ResumeDialogTest(unittest.TestCase):
         self.assertEqual(bake["settings"]["prompts"], "prompts_t.json")
         self.assertEqual(bake["settings"]["donor"], "none")
         self.assertEqual(bake["settings"]["recipient_layers"], [0, 1])
-        self.assertEqual(bake["settings"]["key_prefixes"], 10)
+        self.assertNotIn("key_prefixes", bake["settings"])
         self.assertFalse(rows["cube-only"]["resumable"])
         self.assertIn("before runs saved their settings", rows["cube-only"]["reason"])
         self.assertTrue(rows["saved"]["resumable"])
         self.assertEqual(rows["saved"]["stage"], "Cube: 2 cells saved")
+
+    def test_prefixed_bake_key_cannot_resume(self):
+        run_dir = self._run("r1")
+        plan = json.loads((run_dir / "bake_plan.json").read_text(encoding="utf-8"))
+        plan["key_prefixes"] = 10
+        _write(run_dir / "bake_plan.json", plan)
+        row = vs.resumable_runs()["runs"][0]
+        self.assertFalse(row["resumable"])
+        self.assertIn("prefixes", row["reason"])
 
     def test_missing_facts_file_cannot_resume(self):
         self._run("r1")

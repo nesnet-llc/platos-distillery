@@ -1,4 +1,4 @@
-"""CPU checks for the bake's MLP neuron fallback (--fallback neuron, the default).
+"""CPU checks for the bake's MLP neuron fallback (always on).
 
 Run: python -m unittest tests.test_neuron_fallback
 """
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mlp_neurons as mn  # noqa: E402
 import distill as st  # noqa: E402
 from test_echo_pool import WordTokenizer  # noqa: E402
-from test_start_weight import _model  # noqa: E402
+from test_start_spill import _model  # noqa: E402
 
 LAYER = 1
 FACTS = [
@@ -84,6 +84,13 @@ def _model_with_constant_dim():
     return model
 
 
+def loose_leak():
+    """The tiny models' random WikiText reaches over the real 5% leak budget,
+    so these bakes test the neuron itself with no leak budget."""
+    real = mn.add_neuron
+    return mock.patch.object(mn, "add_neuron", lambda *a, **k: real(*a, **{**k, "leak": float("inf")}))
+
+
 class _Tok(WordTokenizer):
     def save_pretrained(self, folder):
         Path(folder).mkdir(parents=True, exist_ok=True)
@@ -136,7 +143,7 @@ class NeuronFallbackTest(unittest.TestCase):
             st, "score_bake_try", side_effect=score
         ), mock.patch.object(st, "score_full_fact_accuracy", side_effect=baseline), mock.patch.object(
             st, "load_ordinary_windows", return_value=self.windows
-        ):
+        ), loose_leak():
             bundles, hits, n, _ = st._stack_one_layer(
                 args, events, self.model, self.tok, pairs, attempts, LAYER, FACTS, 1,
                 self.run_dir / "save", 2, set(), {}, set(), [], {}, 0, 3, 0,
@@ -146,8 +153,10 @@ class NeuronFallbackTest(unittest.TestCase):
 
     def test_neuron_is_tried_after_the_weight_step_and_kept(self):
         bundles, hits, events, tries = self._run(self._args())
+        # Freedonia's subject neuron does not stay, so its next-token neuron is tried too.
         self.assertEqual(tries, [("mlp", FACTS[0]["prompt"]), ("neuron", FACTS[0]["prompt"]),
-                                 ("mlp", FACTS[1]["prompt"]), ("neuron", FACTS[1]["prompt"])])
+                                 ("mlp", FACTS[1]["prompt"]), ("neuron", FACTS[1]["prompt"]),
+                                 ("neuron", FACTS[1]["prompt"])])
         self.assertEqual(hits, 1)
         steps = [(f["status"], f.get("mechanism", "mlp")) for kind, f in events.items
                  if kind == "write_step" and f["status"] != "scoring"]
@@ -163,13 +172,6 @@ class NeuronFallbackTest(unittest.TestCase):
         cursor = json.loads((self.run_dir / st.BAKE_CURSOR_NAME).read_text(encoding="utf-8"))
         self.assertEqual(cursor["kept"], [{"fact_index": 0, "cell_index": 0, "mechanism": "neuron"}])
         self.assertTrue((self.run_dir / mn.NEURON_FILE).is_file())
-
-    def test_off_tries_weights_only(self):
-        bundles, hits, events, tries = self._run(self._args("--fallback", "off"))
-        self.assertEqual([t[0] for t in tries], ["mlp", "mlp"])
-        self.assertEqual(hits, 0)
-        self.assertFalse(any(f.get("mechanism") == "neuron" for kind, f in events.items))
-        self.assertEqual(st.edited_save_dir(self._args("--fallback", "off")).name, "edited")
 
     def test_resume_puts_back_kept_neurons(self):
         self._run(self._args())

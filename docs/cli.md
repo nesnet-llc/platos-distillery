@@ -8,6 +8,7 @@ Windows). The text below is each script's own `--help` output.
 - [benchmark.py](#benchmarkpy): base vs edited comparison
 - [fact_test.py](#fact_testpy): score one fact on one or more models
 - [viz_server.py](#viz_serverpy): the dashboard
+- [apply_edits.py](#apply_editspy): rebuild a run's edited model from its saved edits
 - [download_models.py](#download_modelspy): fetch the default models
 - [scoring_eval.py](#scoring_evalpy): check the answer judge against hand labels
 - [llm_judge.py](#llm_judgepy): a local model's second opinion on verdicts
@@ -37,16 +38,16 @@ python benchmark.py --suite transfer --facts library/facts/facts_quick.json \
 
 ```text
 usage: distill.py [-h] [--donor DONOR] [--no-donor] [--recipient RECIPIENT] [--facts FACTS]
-                  [--prompts PROMPTS] [--cache-dir CACHE_DIR] [--results-dir RESULTS_DIR]
-                  [--events EVENTS] [--device DEVICE] [--max-new-tokens MAX_NEW_TOKENS]
-                  [--seed SEED] [--batch-size BATCH_SIZE] [--passes {1,2,3,4,5,6,7,8,9,10}]
-                  [--echo-layers ECHO_LAYERS] [--recipient-layers RECIPIENT_LAYERS]
+                  [--delta-facts DELTA_FACTS] [--prompts PROMPTS] [--cache-dir CACHE_DIR]
+                  [--results-dir RESULTS_DIR] [--events EVENTS] [--device DEVICE]
+                  [--max-new-tokens MAX_NEW_TOKENS] [--seed SEED] [--batch-size BATCH_SIZE]
+                  [--passes {1,2,3,4,5,6,7,8,9,10}] [--echo-layers ECHO_LAYERS]
+                  [--recipient-layers RECIPIENT_LAYERS] [--layer-order {up,down}]
                   [--skip-loss-pct SKIP_LOSS_PCT] [--echo-pool {last,mean,first-last}]
-                  [--echo-scale ECHO_SCALE] [--key-prefixes {0,5,10,20}]
-                  [--weight-update {classic,preserved}] [--start-weight {0.0,0.25,0.5,0.75}]
-                  [--collateral {off,log}] [--fallback {off,neuron}]
+                  [--echo-scale ECHO_SCALE] [--weight-update {classic,preserved}]
+                  [--cov-cache {on,off}] [--collateral {off,log}] [--fallback {neuron}]
                   [--neuron-threshold NEURON_THRESHOLD] [--neuron-beta NEURON_BETA]
-                  [--resume RESUME]
+                  [--bake-subject SUBJECT] [--save-dir SAVE_DIR] [--resume RESUME]
 
 One Plato's Distillery run: find the recipient's misses, build echo + Δ targets, score the cube,
 bake the hits into the weights and rescore. See docs/how-it-works.md.
@@ -62,6 +63,11 @@ options:
   --recipient RECIPIENT
                         Model folder to edit (default library/weights/SmolLM2-1.7B).
   --facts FACTS         Facts file (default library/facts/facts_training_500.json).
+  --delta-facts DELTA_FACTS
+                        Average the echo offset Δ over the recipient's hits in this facts file
+                        instead of the --facts file's hits. For a small --facts file, whose few
+                        hits give a poor average. The cube and bake still use only the --facts
+                        file. No-donor runs only.
   --prompts PROMPTS     JSON prompt library. Each entry is a template containing {answer} or
                         {subject}. {question} is optional and is filled with that fact's prompt.
                         {subject} is that fact's subject. A template that uses {subject} gets one
@@ -89,6 +95,10 @@ options:
   --recipient-layers RECIPIENT_LAYERS
                         Comma-separated recipient layers the cube scores, any layer the recipient
                         has (0 to n-1), scored highest first. Default 0-6.
+  --layer-order {up,down}
+                        Order a fact's bake cells are tried in. up (default): lowest recipient
+                        layer first (R0 -> R6). down: highest first (R6 -> R0). Within a layer, by
+                        cube accuracy.
   --skip-loss-pct SKIP_LOSS_PCT
                         During a one-key-at-a-time bake, if a try loses more than this percent of
                         the full fact file (for example more than 30 hits of 1500 at the default
@@ -106,42 +116,39 @@ options:
                         mean + scale x (echo - mean), where mean is the average echo over the
                         trained facts, so z* = mean key + scale x (echo - mean echo). 1 (default)
                         leaves the echo as read.
-  --key-prefixes {0,5,10,20}
-                        Bake key context. 0 (default) takes the MLP key at the subject token of
-                        the bare prompt. N averages that key with the keys of the same prompt
-                        behind N short neutral sentences, so a subject at the start of a prompt is
-                        not keyed at position 0 only. The write still moves the bare prompt's
-                        subject output toward z*.
   --weight-update {classic,preserved}
                         How a bake changes down_proj. preserved (default) shrinks the covariance,
                         aims the write at the bare prompt, holds keys already kept, and tries
                         smaller steps when a full step does not raise the file or raises it
                         without answering the fact. classic is the exact least-squares bake.
-  --start-weight {0.0,0.25,0.5,0.75}
-                        Protect prompt starts. 0 (default) builds the bake covariance from
-                        128-token wikitext windows only. W mixes in, at weight W, the covariance
-                        of the same text cut into 8-token sequences, so the keys at the first
-                        tokens of a prompt count as often as they do in short prompts. A write
-                        whose subject is a prompt's first token ("C stands for the element") then
-                        changes the first token of other prompts less.
+  --cov-cache {on,off}  on (default) saves each layer's eigen-decomposed WikiText key covariance
+                        under <cache-dir>/key_cov, keyed by a hash of the weights it was read
+                        from, so a later run on the same weights loads it instead of recomputing
+                        it. About 0.5 GB per layer; the newest 24 files are kept. off always
+                        recomputes.
   --collateral {off,log}
                         Collateral score. log (default) measures, after the cube, how many prompts
                         the file already answers each candidate write would move by at least 0.5
                         of its own subject push, prints it, saves collateral.json and adds it to
                         each bake try's write_step event. It never removes a bake candidate. off
                         skips it.
-  --fallback {off,neuron}
-                        neuron (default, the standard bake): in the stacked bake, a cell whose
+  --fallback {neuron}   neuron (default, the standard bake): in the stacked bake, a cell whose
                         weight steps are all unbaked is tried once more as one extra MLP neuron at
                         the same recipient layer (see mlp_neurons.py), under the same keep rule.
                         The save in library/weights/edited is then a plain Llama checkpoint with a
-                        wider intermediate_size, so any runtime loads it. off: weight steps only.
+                        wider intermediate_size, so any runtime loads it. It cannot be turned off.
   --neuron-threshold NEURON_THRESHOLD
                         A fallback neuron fires where its trigger reaches this share of its value
                         on its own subject token (default 0.8; raised up to 0.97 while it leaks
                         onto WikiText).
   --neuron-beta NEURON_BETA
                         Sharpness of a fallback neuron's gate (default 50).
+  --bake-subject SUBJECT
+                        Only bake facts whose subject is SUBJECT (repeatable). The other facts
+                        still set Δ, but the cube generates trial answers only for this subject's
+                        prompts, and the whole file is still rescored after each bake try; they
+                        are just never bake targets. Default: bake every fact any cell answered.
+  --save-dir SAVE_DIR   Where the edited checkpoint is saved. Default library/weights/edited.
   --resume RESUME       Continue a run from its run directory. If the run stopped before its first
                         bake (while scoring the cube, say), it starts again in the same folder and
                         reuses every cube cell already saved in cube_cells/ whose settings,
@@ -192,8 +199,7 @@ usage: fact_test.py [-h] --fact-id FACT_ID [--relation RELATION] --subject SUBJE
                     --facts FACTS --prompts PROMPTS --recipients RECIPIENTS [RECIPIENTS ...]
                     --echo-layers ECHO_LAYERS --recipient-layers RECIPIENT_LAYERS
                     [--echo-pool {last,mean,first-last}] [--echo-scale ECHO_SCALE]
-                    [--key-prefixes {0,5,10,20}] [--weight-update {classic,preserved}]
-                    [--start-weight START_WEIGHT] [--batch-size BATCH_SIZE]
+                    [--weight-update {classic,preserved}] [--batch-size BATCH_SIZE]
                     [--max-new-tokens MAX_NEW_TOKENS] [--device DEVICE] [--cache-dir CACHE_DIR]
                     --out OUT [--trial] [--bake]
 
@@ -212,9 +218,7 @@ options:
   --recipient-layers RECIPIENT_LAYERS
   --echo-pool {last,mean,first-last}
   --echo-scale ECHO_SCALE
-  --key-prefixes {0,5,10,20}
   --weight-update {classic,preserved}
-  --start-weight START_WEIGHT
   --batch-size BATCH_SIZE
   --max-new-tokens MAX_NEW_TOKENS
   --device DEVICE
@@ -235,6 +239,51 @@ options:
   -h, --help   show this help message and exit
   --host HOST
   --port PORT
+```
+
+## apply_edits.py
+
+```text
+usage: apply_edits.py [-h] [--json JSON] [--out OUT] [--base BASE] [--check CHECK] [--list]
+                      [--cache-dir CACHE_DIR] [--no-verify] [--force]
+                      edits
+
+Rebuild a run's edited model from its edit file, without the cube or the bake.
+
+Every run saves the edits it keeps in library/results/runs/<id>/edits.safetensors
+(edit_log.py). This script loads the base model, applies those edits in the
+order the run kept them, and saves the same checkpoint the run saved.
+
+  python apply_edits.py library/results/runs/<id> --out library/weights/replayed
+  python apply_edits.py library/results/runs/<id> --list
+  python apply_edits.py library/results/runs/<id> --out library/weights/replayed --check library/weights/edited
+  python apply_edits.py library/results/runs/<id> --json edits.json
+  python apply_edits.py edits.json --out library/weights/replayed
+
+--json     write the edits as compact JSON (edit_log.py: one array per edit,
+           [matrix, α, u, v, overrides] or [neuron, gate, up, down]) and stop
+
+--base     the model the run started from (default: the run's --recipient)
+--check    compare the result with a saved checkpoint, tensor by tensor
+--list     only print what the file holds
+
+It runs on the CPU and needs no GPU. Every weight step is checked against the
+run's own matrix (sha256 before and after), so a wrong base model or a missing
+edit stops it.
+
+positional arguments:
+  edits                 A run folder, its edits.safetensors, or a compact edits .json.
+
+options:
+  -h, --help            show this help message and exit
+  --json JSON           Write the edits as compact JSON to this file and stop.
+  --out OUT             Where to write the rebuilt checkpoint.
+  --base BASE           Base model (default: the run's --recipient).
+  --check CHECK         A saved checkpoint to compare the result with.
+  --list                Only list the edits.
+  --cache-dir CACHE_DIR
+  --no-verify           Skip the per-step sha256 checks.
+  --force               Rebuild even from a file marked incomplete.
 ```
 
 ## download_models.py

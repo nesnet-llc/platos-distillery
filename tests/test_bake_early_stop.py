@@ -77,7 +77,7 @@ class EarlyStopDecisionTest(unittest.TestCase):
         if prior is not None:
             st._PRIOR_VERDICTS[model] = prior
 
-        def fake_generate(_model, _tok, prompts, _max_new, _batch):
+        def fake_generate(_model, _tok, prompts, _max_new, _batch, **_kw):
             return ["yes" if after[p] else "no" for p in prompts]
 
         def fake_judge(text, _answer, **_kw):
@@ -187,8 +187,11 @@ class EarlyStopDecisionTest(unittest.TestCase):
 class TinyModelTest(unittest.TestCase):
     def test_full_try_matches_the_full_file_score(self):
         class Tok(WordTokenizer):
+            def decode(self, row, skip_special_tokens=True):
+                return " ".join(str(int(t)) for t in row)
+
             def batch_decode(self, rows, skip_special_tokens=True):
-                return [" ".join(str(int(t)) for t in row) for row in rows]
+                return [self.decode(row) for row in rows]
 
         model = tiny_model()
         tok = Tok()
@@ -206,10 +209,10 @@ class TinyModelTest(unittest.TestCase):
                 model, tok, facts, -1, facts[4]["prompt"], 4, 3, heading="test"
             )
         self.assertFalse(fast["stopped"])
-        self.assertEqual(
-            [r["generation"] for r in fast["rows"]],
-            [r["generation"] for r in full["rows"]],
-        )
+        # A try stops each prompt once it names its answer, so its text is
+        # the start of the full score's text.
+        for fast_row, full_row in zip(fast["rows"], full["rows"]):
+            self.assertTrue(full_row["generation"].startswith(fast_row["generation"]))
         self.assertEqual(fast["hits"], full["hits"])
 
 
