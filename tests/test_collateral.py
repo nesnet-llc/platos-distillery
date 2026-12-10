@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import distill as st  # noqa: E402
 from test_bake_resume import _hit  # noqa: E402
 from test_echo_pool import WordTokenizer  # noqa: E402
-from test_start_weight import _model, _windows  # noqa: E402
+from test_start_spill import _model, _windows  # noqa: E402
 
 
 def _random_pair(d: int, seed: int = 0):
@@ -134,7 +134,6 @@ class LogCollateralTest(unittest.TestCase):
             batch_size=4,
             cache_dir=Path(self.tmp.name),
             weight_update="preserved",
-            start_weight=0.0,
             run_dir=Path(self.tmp.name),
         )
 

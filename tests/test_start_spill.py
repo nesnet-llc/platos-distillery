@@ -1,4 +1,6 @@
-"""CPU checks for --start-weight and the start-spill readout. Run: python -m unittest discover tests"""
+"""CPU checks for the start-spill readout and the bake covariance (prompt starts were removed).
+
+Run: python -m unittest discover tests"""
 
 from __future__ import annotations
 
@@ -53,72 +55,27 @@ def _cov_matrix(eigenpair):
     return evecs @ torch.diag(evals) @ evecs.T
 
 
-class StartWindowsTest(unittest.TestCase):
-    def test_chunks_cover_each_window_behind_the_special_tokens(self):
-        window = list(range(1, 17))
-        plain = st.start_windows(WordTokenizer(), [window], length=8)
-        self.assertEqual(plain, [list(range(1, 9)), list(range(9, 17))])
-        bos = st.start_windows(BosWordTokenizer(), [window], length=8)
-        self.assertEqual(bos[0], [99] + list(range(1, 9)))
-        self.assertEqual(len(bos), 2)
-
+class SpecialPrefixTest(unittest.TestCase):
     def test_special_prefix(self):
         self.assertEqual(st.special_prefix_ids(WordTokenizer()), [])
         self.assertEqual(st.special_prefix_ids(BosWordTokenizer()), [99])
 
 
-class StartCovarianceTest(unittest.TestCase):
-    def setUp(self):
-        self.model = _model()
-        self.tok = WordTokenizer()
-        self.windows = _windows()
-        patcher = mock.patch.object(st, "load_ordinary_windows", lambda *a, **k: self.windows)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        st._LAYER_COV.pop(self.model, None)
-
-    def test_zero_weight_matches_the_wikitext_covariance(self):
-        pair, n = st.layer_key_covariance(self.model, self.tok, 1, Path("."))
-        again, _ = st.layer_key_covariance(self.model, self.tok, 1, Path("."), 0.0)
+class CovarianceTest(unittest.TestCase):
+    def test_wikitext_covariance_only_and_cached(self):
+        model, tok, windows = _model(), WordTokenizer(), _windows()
+        st._LAYER_COV.pop(model, None)
+        with mock.patch.object(st, "load_ordinary_windows", lambda *a, **k: windows), \
+                mock.patch.object(st, "_COV_DISK", {"on": False}):
+            pair, n = st.layer_key_covariance(model, tok, 1, Path("."))
+            again, _ = st.layer_key_covariance(model, tok, 1, Path("."))
         self.assertIs(pair, again)
-        self.assertEqual(n, len(self.windows) * st.ORDINARY_SEQ_LEN)
-
-    def test_mix_is_the_weighted_sum_of_both_covariances(self):
-        w = 0.5
-        mixed, n = st.layer_key_covariance(self.model, self.tok, 1, Path("."), w)
-        ordinary = st.estimate_key_covariance(self.model, self.tok, 1, self.windows, 4)
-        starts = st.estimate_key_covariance(
-            self.model, self.tok, 1, st.start_windows(self.tok, self.windows), 64
-        )
-        expected = (1 - w) * ordinary + w * starts
-        got = _cov_matrix(mixed)
+        self.assertEqual(n, len(windows) * st.ORDINARY_SEQ_LEN)
+        expected = st.estimate_key_covariance(model, tok, 1, windows, 4)
+        got = _cov_matrix(pair)
+        # The eigenvalues are floored, so compare only the largest directions.
         scale = float(expected.abs().max())
-        self.assertLess(float((got - expected).abs().max()) / scale, 1e-6)
-        self.assertEqual(n, 2 * len(self.windows) * st.ORDINARY_SEQ_LEN)
-        # Cached per weight, separately from the plain covariance.
-        plain, _ = st.layer_key_covariance(self.model, self.tok, 1, Path("."))
-        self.assertIsNot(plain, mixed)
-        self.assertIs(st.layer_key_covariance(self.model, self.tok, 1, Path("."), w)[0], mixed)
-
-    def test_weight_out_of_range_is_refused(self):
-        with self.assertRaises(ValueError):
-            st.layer_key_covariance(self.model, self.tok, 1, Path("."), 1.0)
-
-    def test_start_keys_spill_less_onto_other_first_tokens(self):
-        prompts = [f"w{i} stands for the thing" for i in range(60)]
-        firsts, keys = st.first_token_keys(self.model, self.tok, prompts, 1, 16)
-        self.assertEqual(len(firsts), len(set(firsts)))
-        k = keys[:1]
-        W = self.model.model.layers[1].mlp.down_proj.weight
-        rng = np.random.default_rng(1)
-        v = k @ W.detach().numpy().T + rng.normal(size=(1, W.shape[0]))
-        spills = []
-        for w in (0.0, 0.5):
-            pair, _ = st.layer_key_covariance(self.model, self.tok, 1, Path("."), w)
-            new_w, _rel, _dropped = st.memit_least_squares(W, None, k, v, pair)
-            spill = st.start_spill(new_w - W.detach().double(), k, keys[1:])
-            spills.append(spill["median"])
-        self.assertLess(spills[1], spills[0])
+        self.assertLess(float((got - expected).abs().max()) / scale, 0.05)
 
 
 class FirstTokenKeysTest(unittest.TestCase):
@@ -149,26 +106,25 @@ class StartSpillTest(unittest.TestCase):
         self.assertIsNone(st.start_spill(delta, np.ones((1, 3)), None))
 
 
-class StartWeightArgsTest(unittest.TestCase):
-    def test_default_and_choices(self):
-        self.assertEqual(st._start_weight(st.parse_args([])), 0.0)
-        self.assertEqual(st._start_weight(st.parse_args(["--start-weight", "0.5"])), 0.5)
-        with self.assertRaises(SystemExit):
-            st.parse_args(["--start-weight", "0.3"])
+class PromptStartsRemovedTest(unittest.TestCase):
+    def test_no_flag(self):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            st.parse_args(["--start-weight", "0.5"])
 
-    def test_resume_refuses_a_different_start_weight(self):
-        args = st.parse_args(["--start-weight", "0.5"])
+    def test_plan_with_prompt_starts_does_not_resume(self):
+        args = st.parse_args([])
         with mock.patch.object(st, "_sha256_file", lambda _path: "x"):
             plan = dict(st._invocation_stamp(args))
-            self.assertEqual(plan["start_weight"], 0.5)
+            self.assertEqual(plan["start_weight"], 0.0)
             st._check_resume_plan(plan, args, Path("run"))
-            plan["start_weight"] = None
+            plan["start_weight"] = None  # a plan from before the setting existed
+            st._check_resume_plan(plan, args, Path("run"))
+            plan["start_weight"] = 0.5
             with self.assertRaisesRegex(RuntimeError, "prompt-start weight"):
                 st._check_resume_plan(plan, args, Path("run"))
-            st._check_resume_plan(plan, st.parse_args([]), Path("run"))
 
 
-class StartWeightServerTest(unittest.TestCase):
+class RunServerTest(unittest.TestCase):
     def _start(self, **extra):
         import tempfile
 
@@ -213,7 +169,9 @@ class StartWeightServerTest(unittest.TestCase):
             model_n_layers=lambda _m: 4,
             _run_pids=lambda: [],
             _benchmark_pids=lambda: [],
+            # Both would otherwise run PowerShell through the patched Popen.
             _fact_test_pids=lambda: [],
+            open_run_console=lambda: None,
             _save_watch=lambda *a, **k: None,
             _run_proc=None,
         ), mock.patch.object(viz_server.subprocess, "Popen", fake_popen), mock.patch.object(
@@ -222,29 +180,16 @@ class StartWeightServerTest(unittest.TestCase):
             code, body = viz_server.start_run(payload)
         return code, body, launched
 
-    def test_off_adds_no_flag(self):
+    def test_run_starts_without_a_start_weight(self):
         code, _body, launched = self._start()
         self.assertEqual(code, 200)
         self.assertNotIn("--start-weight", launched["command"])
+        self.assertNotIn("start_weight", launched["settings"])
 
-    def test_half_is_passed_and_saved(self):
-        code, _body, launched = self._start(start_weight=0.5)
-        self.assertEqual(code, 200)
-        i = launched["command"].index("--start-weight")
-        self.assertEqual(launched["command"][i + 1], "0.5")
-        self.assertIn('"start_weight": 0.5', launched["settings"])
-
-    def test_unknown_weight_is_refused(self):
-        code, body, _launched = self._start(start_weight=0.3)
-        self.assertEqual(code, 400)
-        self.assertIn("prompt starts", body["error"])
-
-    def test_form_has_the_field_and_default(self):
-        self.assertEqual(viz_server.run_options()["defaults"]["start_weight"], 0)
+    def test_form_has_no_prompt_starts(self):
+        self.assertNotIn("start_weight", viz_server.run_options()["defaults"])
         html = (Path(__file__).resolve().parent.parent / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="runStartWeight"', html)
-        self.assertIn('start_weight: Number(el("runStartWeight").value)', html)
-
+        self.assertNotIn("StartWeight", html)
 
 if __name__ == "__main__":
     unittest.main()

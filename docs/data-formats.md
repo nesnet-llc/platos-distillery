@@ -93,6 +93,7 @@ The cube scores every template, so run time grows with the library size.
 | `bake_cursor.json` | After each try | Where the bake is, and which cells were kept. |
 | `bake_down_proj.safetensors` | After each kept weight write | The kept `down_proj` matrices, for resume. |
 | `mlp_neurons.safetensors`, `mlp_neurons.json` | After each kept neuron | The kept neurons, for resume. |
+| `edits.safetensors` | After each kept try and each save | Every kept edit in order (weight steps as compact updates, neurons, a marker per save), so `apply_edits.py` can rebuild the checkpoint. |
 | `run_settings.json` | Dashboard runs | The New run dialog's settings. |
 | `run_watch.json` | Dashboard runs | Crash-restart bookkeeping. |
 
@@ -110,7 +111,7 @@ Each line of `events.jsonl` is one JSON object with `ts` (Unix time) and
 
 | Type | Meaning |
 | --- | --- |
-| `run_start` | Settings: models, facts, prompts, passes, echo pool and scale, key prefixes, weight update. |
+| `run_start` | Settings: models, facts, prompts, passes, echo pool and scale, weight update. |
 | `stage` | A stage starts or ends (`load_recipient`, `extract_recipient_keys`, `extract_echo_keys`, `fit_procrustes`, `swap_and_score`, `bake_memit`, `full_accuracy`). |
 | `recall` | One prompt's base answer and verdict (`known`). |
 | `setup` | Which facts are trained, which are held, and the layers in the cube. |
@@ -122,6 +123,7 @@ Each line of `events.jsonl` is one JSON object with `ts` (Unix time) and
 | `collateral` | One candidate write's collateral count. |
 | `bake_layer` | A bake at one recipient layer starts or ends. |
 | `write_step` | One bake try: `status` (`writing`, `scoring`, `solved`, `done`, `unbaked`), the cell, `alpha`, `mechanism` (`neuron` for the fallback), file hits before and after. |
+| `bake_step` | Every scored step, α steps included: `alpha`, `hit`, `impact` or `target_missed`, `scored`, `kept`. |
 | `full_accuracy` | One prompt rescored on the full file (`final: true` on the last pass). |
 | `baked_score` | A written fact's no-hook answer after the bake, with its `impact`. |
 | `recipient_trace` | Subject hidden states for the Key space view (`phase`: `trial` or `bake`). |

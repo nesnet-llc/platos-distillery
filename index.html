@@ -593,6 +593,16 @@
       color: var(--gold-2);
       text-shadow: none;
     }
+    .bake-nav .edits-download {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 8px;
+      color: var(--gold-2);
+      vertical-align: middle;
+    }
+    .bake-nav .edits-download:hover { color: var(--text); }
+    .bake-nav .edits-download:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
+    .bake-nav .edits-download svg { width: 14px; height: 14px; }
     .bake-nav .bake-outcome {
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -1464,6 +1474,7 @@
       </div>
     </nav>
     <div class="run-actions">
+      <button type="button" id="runOutput" class="run-bar-btn quiet" hidden>Output</button>
       <button type="button" id="stopRun" class="run-bar-btn stop" hidden>Stop run</button>
     </div>
   </header>
@@ -1480,6 +1491,9 @@
       <div class="run-grid">
         <label class="field span-2" for="runFacts">Questions
           <select id="runFacts" name="facts" required></select>
+        </label>
+        <label class="field span-2" for="runDeltaFacts">Δ averages over
+          <select id="runDeltaFacts" name="delta_facts"></select>
         </label>
         <label class="field span-2" for="runPrompts">Prompts
           <select id="runPrompts" name="prompts" required></select>
@@ -1516,26 +1530,16 @@
             <option value="3">3×</option>
           </select>
         </label>
-        <label class="field" for="runKeyPrefixes">Bake key
-          <select id="runKeyPrefixes" name="key_prefixes" required>
-            <option value="0" selected>Bare</option>
-            <option value="5">+5 prefixes</option>
-            <option value="10">+10 prefixes</option>
-            <option value="20">+20 prefixes</option>
-          </select>
-        </label>
         <label class="field" for="runWeightUpdate">Weight update
           <select id="runWeightUpdate" name="weight_update" required>
             <option value="preserved" selected>Preserved</option>
             <option value="classic">Current</option>
           </select>
         </label>
-        <label class="field" for="runStartWeight">Prompt starts
-          <select id="runStartWeight" name="start_weight" required>
-            <option value="0" selected>Off</option>
-            <option value="0.25">25%</option>
-            <option value="0.5">50%</option>
-            <option value="0.75">75%</option>
+        <label class="field" for="runLayerOrder">Layer order
+          <select id="runLayerOrder" name="layer_order" required>
+            <option value="up" selected>Bottom up (R0 → R6)</option>
+            <option value="down">Top down (R6 → R0)</option>
           </select>
         </label>
         <label class="field" for="runBatchSize">Batch size
@@ -1696,6 +1700,10 @@
       { id: "fit_procrustes", name: "Fit R + scale" },
       { id: "swap_and_score", name: "Swap & score" },
     ];
+
+    // Whether the loaded run has an edits file, for the Bake Result download icon.
+    const editsCache = { runId: null, data: null, at: 0, loading: false };
+    const EDITS_REFRESH_MS = 10000;
 
     const state = {
       events: 0,
@@ -2138,6 +2146,7 @@
         row.hit = !!ev.hit;
         row.impact = ev.impact;
         row.impact_at_most = !!ev.impact_at_most;
+        row.target_missed = !!ev.target_missed;
         row.generation = ev.generation || "";
         row.full_after_hits = ev.full_after_hits;
         row.full_after_n = ev.full_after_n;
@@ -2171,7 +2180,7 @@
         state.activity = lead + "Already solved " + at + n + " · " + row.prompt;
       } else if (ev.status === "done" || ev.status === "unbaked") {
         const impact = bakeImpact(row);
-        const impactText = impact ? impact.text : "0";
+        const impactText = impact ? impact.text : (row.target_missed ? "—" : "0");
         const after = row.full_after_n != null ? row.full_after_hits + "/" + row.full_after_n : "";
         const verb = ev.status === "unbaked" ? "Unbaked " : "Wrote ";
         state.activity = lead + verb + at
@@ -3297,6 +3306,8 @@
               ? "Loss above " + ev.skip_loss_pct + "% of the file. The weights were restored, and the remaining "
                 + skipped + (ev.skipped_layer != null ? " R" + ev.skipped_layer : "")
                 + (skipped === 1 ? " cell" : " cells") + " for this fact were skipped."
+              : ev.target_missed
+              ? "Missed its own prompt, so the rest of the file was not scored. The weights were restored, and the next fact continues."
               : ev.impact_at_most
               ? "Stopped scoring after " + ev.scored + "/" + ev.full_after_n + " prompts: the file could no longer end above " + ev.full_before_hits + ". The weights were restored, and the next fact continues."
               : impact === 0
@@ -4082,6 +4093,7 @@
           : "Bake Result";
         if (outcome) heading.title = outcome.title;
         else heading.removeAttribute("title");
+        heading.insertAdjacentHTML("beforeend", editsDownloadIcon());
       }
       const rows = [];
       if (nohook.length) {
@@ -4175,6 +4187,36 @@
       list.innerHTML = html;
       list.scrollTop = scroll;
       if (opened) renderDetailDock(opened);
+    }
+
+    // Bake Result download icon: GET /api/runs/<id>/edits says whether the run
+    // has an edits file; the icon links to its compact edits.json.
+    async function loadEdits(runId) {
+      if (!runId || editsCache.loading) return;
+      editsCache.loading = true;
+      try {
+        const res = await fetch("/api/runs/" + encodeURIComponent(runId) + "/edits?ts=" + Date.now(), { cache: "no-store" });
+        editsCache.data = res.ok ? await res.json().catch(() => null) : null;
+      } catch (err) {
+        editsCache.data = null;
+      } finally {
+        editsCache.runId = runId;
+        editsCache.at = Date.now();
+        editsCache.loading = false;
+      }
+      renderBakeNav();
+    }
+
+    function editsDownloadIcon() {
+      const runId = loadedId;
+      if (!runId) return "";
+      if (editsCache.runId !== runId || Date.now() - editsCache.at > EDITS_REFRESH_MS) loadEdits(runId);
+      const data = editsCache.runId === runId ? editsCache.data : null;
+      const total = data && data.exists ? (data.passes || []).reduce((sum, group) => sum + (group.steps || []).length, 0) : 0;
+      if (!total) return "";
+      const title = `Download edits.json: the ${total} kept edit${total === 1 ? "" : "s"} as [matrix, α, u, v, overrides] or [neuron, gate, up, down]. python apply_edits.py ${runId}-edits.json --out <folder> rebuilds the model.`
+        + ((data.incomplete || []).length ? " Marked incomplete: an edit could not be recorded." : "");
+      return `<a class="edits-download" href="/api/runs/${encodeURIComponent(runId)}/edits.json" download="${esc(runId)}-edits.json" title="${esc(title)}" aria-label="Download edits.json"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8"/><path d="M4.5 6.5 8 10l3.5-3.5"/><path d="M2.5 12.5v1h11v-1"/></svg></a>`;
     }
 
     // Cube Fact List
@@ -4669,6 +4711,8 @@
       const button = el("stopRun");
       if (!button) return;
       const live = factRunning || indexRuns.some((run) => run && run.status === "running");
+      const output = el("runOutput");
+      if (output) output.hidden = !live;
       if (!live && !stopping) {
         button.hidden = true;
         button.disabled = false;
@@ -4952,26 +4996,10 @@
                 <option value="3">3×</option>
               </select>
             </label>
-            <label class="field" for="factKeyPrefixes">Bake key
-              <select id="factKeyPrefixes">
-                <option value="0" selected>Bare</option>
-                <option value="5">+5 prefixes</option>
-                <option value="10">+10 prefixes</option>
-                <option value="20">+20 prefixes</option>
-              </select>
-            </label>
             <label class="field" for="factWeightUpdate">Weight update
               <select id="factWeightUpdate">
                 <option value="preserved" selected>Preserved</option>
                 <option value="classic">Current</option>
-              </select>
-            </label>
-            <label class="field" for="factStartWeight">Prompt starts
-              <select id="factStartWeight">
-                <option value="0" selected>Off</option>
-                <option value="0.25">25%</option>
-                <option value="0.5">50%</option>
-                <option value="0.75">75%</option>
               </select>
             </label>
             <label class="field" for="factBatchSize">Batch size
@@ -5117,15 +5145,11 @@
         panel.innerHTML = factPageHtml(fact);
         const echo = el("factEchoPool");
         const scale = el("factEchoScale");
-        const prefixes = el("factKeyPrefixes");
         const update = el("factWeightUpdate");
-        const start = el("factStartWeight");
         const batch = el("factBatchSize");
         if (echo && defaults.echo_pool) echo.value = String(defaults.echo_pool);
         if (scale && defaults.echo_scale != null) scale.value = String(defaults.echo_scale);
-        if (prefixes) prefixes.value = String(defaults.key_prefixes || 0);
         if (update) update.value = defaults.weight_update === "classic" ? "classic" : "preserved";
-        if (start) start.value = String(Number(defaults.start_weight) || 0);
         if (batch && defaults.batch_size) batch.value = String(defaults.batch_size);
         buildFactLayers(defaults.echo_layers || [7, 17, 19, 21], defaults.recipient_layers || [0, 1, 2, 3, 4, 5, 6]);
       }
@@ -5232,9 +5256,7 @@
             recipient_layers: recipientLayers,
             echo_pool: el("factEchoPool").value,
             echo_scale: Number(el("factEchoScale").value),
-            key_prefixes: Number(el("factKeyPrefixes").value),
             weight_update: el("factWeightUpdate").value,
-            start_weight: Number(el("factStartWeight").value) || 0,
             batch_size: Number(el("factBatchSize").value),
             trial: trial,
             bake: bake,
@@ -6126,6 +6148,7 @@
         runOptionPrompts = data.prompts || [];
         const defaults = data.defaults || {};
         fillLibrarySelect(el("runFacts"), runOptionFacts, defaults.facts);
+        fillDeltaFactsSelect(el("runDeltaFacts"), runOptionFacts, defaults.delta_facts || "");
         fillLibrarySelect(el("runPrompts"), runOptionPrompts, defaults.prompts);
         const weights = data.weights || [];
         fillWeightSelect(el("runRecipient"), weights, defaults.recipient);
@@ -6135,9 +6158,8 @@
         if (defaults.echo_pool) el("runEchoPool").value = String(defaults.echo_pool);
         if (defaults.echo_scale) el("runEchoScale").value = String(defaults.echo_scale);
         el("runAutoRestart").checked = defaults.auto_restart === true;
-        el("runKeyPrefixes").value = String(defaults.key_prefixes || 0);
         el("runWeightUpdate").value = defaults.weight_update === "classic" ? "classic" : "preserved";
-        el("runStartWeight").value = String(Number(defaults.start_weight) || 0);
+        el("runLayerOrder").value = defaults.layer_order === "down" ? "down" : "up";
         el("runBatchSize").value = String(defaults.batch_size || 256);
         runOptionsReady = !!runOptionFacts.length && !!runOptionPrompts.length && !!weights.length && !data.busy;
         updateRunLayers();
@@ -6223,6 +6245,15 @@
       const node = el("benchFormError");
       node.hidden = !message;
       node.textContent = message || "";
+    }
+
+    // Empty value: Δ averages over the questions file's own hits.
+    function fillDeltaFactsSelect(select, facts, preferred) {
+      const current = select.value || preferred || "";
+      select.innerHTML = ['<option value="">Questions file</option>'].concat(facts.map((row) => {
+        return `<option value="${esc(row.id)}">${esc(row.title || row.id)}</option>`;
+      })).join("");
+      select.value = current && facts.some((row) => row.id === current) ? current : "";
     }
 
     function fillFactSelect(select, facts, includeNone, preferred) {
@@ -6317,6 +6348,30 @@
         showResumeError("Could not resume the run.");
         button.disabled = false;
       }
+    });
+    // Opens the run's output window on the PC (or finds the one already open)
+    // and copies the PowerShell line that follows the same log.
+    el("runOutput").addEventListener("click", async () => {
+      const button = el("runOutput");
+      button.disabled = true;
+      let text = "Output";
+      try {
+        const res = await fetch("/api/runs/console", { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          text = res.status === 404 ? "Restart viz server" : "Output";
+        } else {
+          let copied = false;
+          if (data.log_command) {
+            button.title = data.log_command;
+            try { await navigator.clipboard.writeText(data.log_command); copied = true; } catch (err) {}
+          }
+          text = data.opened ? "Window open" : copied ? "Command copied" : "Output";
+          if (!data.opened && !copied && data.log_command) window.prompt("Follow the run's output in PowerShell:", data.log_command);
+        }
+      } catch (err) {}
+      button.textContent = text;
+      setTimeout(() => { button.textContent = "Output"; button.disabled = false; }, 2000);
     });
     el("stopRun").addEventListener("click", async () => {
       if (stopping) return;
@@ -6440,10 +6495,10 @@
             echo_pool: el("runEchoPool").value,
             echo_scale: Number(el("runEchoScale").value),
             auto_restart: el("runAutoRestart").checked,
-            key_prefixes: Number(el("runKeyPrefixes").value),
             weight_update: el("runWeightUpdate").value === "classic" ? "classic" : "preserved",
-            start_weight: Number(el("runStartWeight").value) || 0,
+            layer_order: el("runLayerOrder").value === "down" ? "down" : "up",
             batch_size: Number(el("runBatchSize").value),
+            delta_facts: el("runDeltaFacts").value || "",
           }),
         });
         const data = await res.json().catch(() => ({}));

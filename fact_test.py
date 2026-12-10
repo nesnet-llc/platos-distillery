@@ -403,9 +403,7 @@ def _bake(model, tokenizer, targets, best, args, pool, prompt_rows, out_dir, ind
         save=False,
         score=False,
         pool=pool,
-        key_prefixes=distill.key_prefix_texts(args),
         weight_update=distill._weight_update_mode(args),
-        start_weight=distill._start_weight(args),
         alpha=1.0,
         keep_retry=False,
     )
@@ -519,9 +517,10 @@ def _run_model(model_name: str, index: int, facts, args, result, out_dir) -> Non
         result["activity"] = f"{card['label']} · reading the facts file"
         _write_json(out_dir / "result.json", result)
         records, _n_layers = _subject_keys(model, tokenizer, facts, args, distill.EventSink(None))
-        delta_recs = [rec for rec in records if not rec.get("known")]
+        # Δ averages over the facts the model already answers.
+        delta_recs = [rec for rec in records if rec.get("known")]
         if not delta_recs:
-            raise RuntimeError("This model already answers every fact in the file, so there is no shared offset.")
+            raise RuntimeError("This model answers no fact in the file, so there is no shared offset.")
         targets = [
             rec
             for rec in records
@@ -626,9 +625,7 @@ def parse_args(argv=None):
     parser.add_argument("--recipient-layers", type=distill._parse_recipient_layers, required=True)
     parser.add_argument("--echo-pool", choices=distill.ECHO_POOLS, default="mean")
     parser.add_argument("--echo-scale", type=float, default=1.0)
-    parser.add_argument("--key-prefixes", type=int, choices=distill.KEY_PREFIX_CHOICES, default=0)
     parser.add_argument("--weight-update", choices=distill.WEIGHT_UPDATE_MODES, default="preserved")
-    parser.add_argument("--start-weight", type=float, default=0.0)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=12)
     parser.add_argument("--device", default="cuda" if distill.torch.cuda.is_available() else "cpu")
